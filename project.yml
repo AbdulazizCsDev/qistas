@@ -1,0 +1,44 @@
+name: Qistas
+options:
+  bundleIdPrefix: com.qistas
+  deploymentTarget:
+    iOS: "17.0"
+  developmentLanguage: ar
+  createIntermediateGroups: true
+
+packages:
+  QistasCore:
+    path: Packages/QistasCore
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+
+targets:
+  Qistas:
+    type: application
+    platform: iOS
+    sources:
+      - path: Qistas
+    dependencies:
+      - package: QistasCore
+    settings:
+      base:
+        # Change this to your own ID before the first TestFlight upload.
+        PRODUCT_BUNDLE_IDENTIFIER: com.qistas.app
+        PRODUCT_NAME: Qistas
+        GENERATE_INFOPLIST_FILE: "YES"
+        INFOPLIST_KEY_CFBundleDisplayName: قسطاس
+        INFOPLIST_KEY_UILaunchScreen_Generation: "YES"
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: "YES"
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
+
+schemes:
+  Qistas:
+    build:
+      targets:
+        Qistas: all

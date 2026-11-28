@@ -1,0 +1,227 @@
+import SwiftUI
+import SwiftData
+import QistasCore
+
+struct DashboardView: View {
+    @Environment(\.modelContext) private var context
+    @Query private var settingsList: [PlanSettings]
+    @Query(sort: \ObligationItem.createdAt) private var obligations: [ObligationItem]
+    @Query(sort: \GoalItem.priority) private var goals: [GoalItem]
+    @Query(sort: \TransactionItem.date, order: .reverse) private var transactions: [TransactionItem]
+    @State private var showAfford = false
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                if let settings = settingsList.first, settings.salaryHalalas > 0 {
+                    content(settings)
+                } else {
+                    ContentUnavailableView(
+                        "ابدأ بخطتك",
+                        systemImage: "slider.horizontal.3",
+                        description: Text("من تبويب «الخطة» أدخل راتبك ويوم نزوله والتزاماتك، وبعدها يطلع لك هنا كم تقدر تصرف.")
+                    )
+                    .padding(.top, 80)
+                }
+            }
+            .navigationTitle("قسطاس")
+        }
+    }
+
+    @ViewBuilder
+    private func content(_ settings: PlanSettings) -> some View {
+        let now = Date()
+        let cycle = PayCycle.containing(now, payday: settings.payday)
+        let plan = Ledger.plan(settings: settings, obligations: obligations)
+        let activity = Ledger.activity(transactions: transactions, cycle: cycle)
+        let snapshot = BudgetEngine.snapshot(plan: plan, activity: activity, cycle: cycle, today: now)
+        let pending = transactions.filter { $0.needsReview && cycle.contains($0.date) }
+        let withdrawn = Ledger.savingsWithdrawn(transactions: transactions, cycle: cycle, settings: settings)
+
+        VStack(spacing: 14) {
+            headline(snapshot: snapshot, plan: plan)
+
+            ForEach(pending) { item in
+                ReviewCard(item: item)
+            }
+
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                StatCard(
+                    title: "الالتزامات",
+                    systemImage: "lock",
+                    value: snapshot.committed.formatted,
+                    note: "انخصم منها \(snapshot.obligationsPaid.formatted)"
+                )
+                StatCard(
+                    title: "الادخار",
+                    systemImage: "banknote",
+                    value: plan.savingsTarget.formatted,
+                    note: withdrawn > .zero ? "سحبت من الادخار \(withdrawn.formatted)" : "ينحجز أول الشهر"
+                )
+            }
+
+            dailyCard(snapshot: snapshot, plan: plan, activity: activity)
+
+            if !goals.isEmpty {
+                goalsCard(plan: plan)
+            }
+        }
+        .padding()
+        .sheet(isPresented: $showAfford) {
+            AffordView(snapshot: snapshot, plan: plan)
+        }
+    }
+
+    private func headline(snapshot: BudgetSnapshot, plan: BudgetPlan) -> some View {
+        VStack(spacing: 6) {
+            Text("المتاح لك للرغبات هالشهر")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            Text(snapshot.availableForWishes.riyalText)
+                .font(.system(size: 40, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(snapshot.availableForWishes.isNegative ? .red : .green)
+            Text("باقي \(snapshot.daysRemaining) يوم على الراتب")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Button {
+                showAfford = true
+            } label: {
+                Label("أقدر أشتريه؟", systemImage: "questionmark.circle")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .padding(.top, 6)
+        }
+        .padding()
+        .frame(maxWidth: .infinity)
+        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 18))
+    }
+
+    private func dailyCard(snapshot: BudgetSnapshot, plan: BudgetPlan, activity: CycleActivity) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Label("المصروف اليومي", systemImage: "cart")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Text("صرفت \(activity.dailySpent.formatted) من \(plan.dailyBudget.formatted)")
+                    .font(.caption)
+                    .monospacedDigit()
+            }
+            ProgressRow(spent: activity.dailySpent, budget: plan.dailyBudget)
+            Text(snapshot.dailyOverspend > .zero
+                 ? "تجاوزت المصروف اليومي بـ \(snapshot.dailyOverspend.formatted)، وانخصمت من الرغبات"
+                 : "المسموح اليوم: \(snapshot.todayAllowance.riyalText)")
+                .font(.caption2)
+                .foregroundStyle(snapshot.dailyOverspend > .zero ? .red : .secondary)
+        }
+        .padding(12)
+        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private func goalsCard(plan: BudgetPlan) -> some View {
+        let savingsGoals = goals.map {
+            SavingsGoal(id: $0.stableID, name: $0.name, target: Money(halalas: $0.targetHalalas), saved: Money(halalas: $0.savedHalalas), priority: $0.priority)
+        }
+        let projections = Dictionary(
+            uniqueKeysWithValues: BudgetEngine.project(goals: savingsGoals, monthlySavings: plan.savingsTarget).map { ($0.id, $0.monthsFromNow) }
+        )
+        return VStack(alignment: .leading, spacing: 10) {
+            Label("الأهداف", systemImage: "star")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            ForEach(goals) { goal in
+                HStack {
+                    Text(goal.name)
+                    Text(Money(halalas: goal.targetHalalas).formatted)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                    Spacer()
+                    Text(goalBadge(projections[goal.stableID] ?? nil))
+                        .font(.caption)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(.tint.opacity(0.15), in: Capsule())
+                }
+            }
+        }
+        .padding(12)
+        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private func goalBadge(_ months: Int?) -> String {
+        guard let months else { return "حدد مبلغ ادخار" }
+        switch months {
+        case 0: return "جاهز"
+        case 1: return "الشهر الجاي"
+        default: return "بعد \(months) شهور"
+        }
+    }
+}
+
+/// Asks what an incoming or outgoing transfer was, then remembers the answer.
+struct ReviewCard: View {
+    @Environment(\.modelContext) private var context
+    let item: TransactionItem
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(question)
+                .font(.subheadline)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack {
+                    ForEach(options) { option in
+                        Button(option.title) { option.action() }
+                            .buttonStyle(.bordered)
+                            .font(.caption)
+                    }
+                }
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private var question: String {
+        let who = item.counterparty.isEmpty ? "" : " \(item.counterparty)"
+        switch item.kind {
+        case .incomingTransfer: return "وصلك \(item.amount.riyalText) من\(who). وش هي؟"
+        case .outgoingTransfer: return "حوّلت \(item.total.riyalText) لـ\(who). وش هي؟"
+        default: return "\(item.kind.arabicName): \(item.rawText.prefix(60))"
+        }
+    }
+
+    struct Option: Identifiable {
+        let title: String
+        let action: () -> Void
+        var id: String { title }
+    }
+
+    private var options: [Option] {
+        switch item.kind {
+        case .incomingTransfer:
+            return [
+                Option(title: "قسمة فاتورة") { set(.reimbursement, "قسمة فاتورة") },
+                Option(title: "أمانة أسدد عنها") { Ledger.markAsTrust(item, context: context) },
+                Option(title: "دخل") { set(.income, "دخل إضافي") },
+            ]
+        case .outgoingTransfer:
+            return [
+                Option(title: "مصروف") { set(.daily, "حوالات") },
+                Option(title: "التزام") { set(.obligation, "حوالات ثابتة") },
+                Option(title: "رغبة") { set(.wish, "رغبات") },
+                Option(title: "أمانة") { set(.ignored, "أمانة") },
+            ]
+        default:
+            return [Option(title: "تجاهل") { set(.ignored, item.category) }]
+        }
+    }
+
+    private func set(_ bucket: Bucket, _ category: String) {
+        item.bucket = bucket
+        item.category = category
+        item.needsReview = false
+    }
+}

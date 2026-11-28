@@ -1,0 +1,22 @@
+name: Core tests
+
+on:
+  push:
+    paths:
+      - "Packages/**"
+      - ".github/workflows/core-tests.yml"
+  pull_request:
+    paths:
+      - "Packages/**"
+  workflow_dispatch:
+
+jobs:
+  test:
+    # Linux is enough for the money logic, and it keeps macOS minutes free.
+    runs-on: ubuntu-latest
+    container: swift:6.1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run QistasCore tests
+        working-directory: Packages/QistasCore
+        run: swift test

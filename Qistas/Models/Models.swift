@@ -1,0 +1,156 @@
+import Foundation
+import SwiftData
+import QistasCore
+
+// Every stored property has a default value so the store can sync with
+// CloudKit later without a migration.
+
+@Model
+final class PlanSettings {
+    var salaryHalalas: Int = 0
+    var payday: Int = 25
+    var dailyBudgetHalalas: Int = 0
+    var savingsTargetHalalas: Int = 0
+    /// Last digits of the main account (salary arrives here).
+    var mainAccount: String = ""
+    /// Last digits of the savings account.
+    var savingsAccount: String = ""
+
+    init() {}
+}
+
+enum ObligationSchedule: String, CaseIterable, Identifiable {
+    case monthly       // شهري
+    case installments  // أقساط لها عدد
+    case lumpSum       // دفعة وحدة تغطي عدة شهور
+
+    var id: String { rawValue }
+
+    var arabicName: String {
+        switch self {
+        case .monthly: return "شهري"
+        case .installments: return "أقساط"
+        case .lumpSum: return "دفعة تغطي عدة شهور"
+        }
+    }
+}
+
+@Model
+final class ObligationItem {
+    var name: String = ""
+    var category: String = ""
+    var amountHalalas: Int = 0
+    var scheduleRaw: String = ObligationSchedule.monthly.rawValue
+    var installmentsLeft: Int = 0
+    var coversMonths: Int = 1
+    var createdAt: Date = Date()
+
+    init(name: String, category: String, amount: Money, schedule: ObligationSchedule, installmentsLeft: Int = 0, coversMonths: Int = 1) {
+        self.name = name
+        self.category = category
+        self.amountHalalas = amount.halalas
+        self.scheduleRaw = schedule.rawValue
+        self.installmentsLeft = installmentsLeft
+        self.coversMonths = coversMonths
+        self.createdAt = Date()
+    }
+
+    var schedule: ObligationSchedule { ObligationSchedule(rawValue: scheduleRaw) ?? .monthly }
+    var amount: Money { Money(halalas: amountHalalas) }
+
+    /// What this costs per month in the plan.
+    var monthlyShare: Money {
+        switch schedule {
+        case .monthly: return amount
+        case .installments: return installmentsLeft > 0 ? amount : .zero
+        case .lumpSum: return amount / max(coversMonths, 1)
+        }
+    }
+
+    var detail: String {
+        switch schedule {
+        case .monthly: return "شهري"
+        case .installments: return installmentsLeft > 0 ? "باقي \(installmentsLeft) دفعات" : "خلصت"
+        case .lumpSum: return "\(amount.formatted) تغطي \(coversMonths) شهور"
+        }
+    }
+}
+
+@Model
+final class GoalItem {
+    var name: String = ""
+    var targetHalalas: Int = 0
+    var savedHalalas: Int = 0
+    var priority: Int = 1
+    var createdAt: Date = Date()
+
+    init(name: String, target: Money, saved: Money = .zero, priority: Int) {
+        self.name = name
+        self.targetHalalas = target.halalas
+        self.savedHalalas = saved.halalas
+        self.priority = priority
+        self.createdAt = Date()
+    }
+
+    var stableID: String { "\(name)-\(createdAt.timeIntervalSince1970)" }
+}
+
+@Model
+final class TransactionItem {
+    var date: Date = Date()
+    var amountHalalas: Int = 0
+    var feeHalalas: Int = 0
+    var kindRaw: String = TransactionKind.manual.rawValue
+    var bucketRaw: String = Bucket.daily.rawValue
+    var category: String = ""
+    var counterparty: String = ""
+    var card: String = ""
+    var fromAccount: String = ""
+    var toAccount: String = ""
+    var rawText: String = ""
+    var needsReview: Bool = false
+    var createdAt: Date = Date()
+
+    init(date: Date, amount: Money, kind: TransactionKind, bucket: Bucket, category: String, counterparty: String) {
+        self.date = date
+        self.amountHalalas = amount.halalas
+        self.kindRaw = kind.rawValue
+        self.bucketRaw = bucket.rawValue
+        self.category = category
+        self.counterparty = counterparty
+        self.createdAt = Date()
+    }
+
+    var kind: TransactionKind { TransactionKind(rawValue: kindRaw) ?? .unknown }
+
+    var bucket: Bucket {
+        get { Bucket(rawValue: bucketRaw) ?? .ignored }
+        set { bucketRaw = newValue.rawValue }
+    }
+
+    var amount: Money { Money(halalas: amountHalalas) }
+    var total: Money { Money(halalas: amountHalalas + feeHalalas) }
+
+    var title: String {
+        if !counterparty.isEmpty { return counterparty }
+        if !category.isEmpty { return category }
+        return kind.arabicName
+    }
+}
+
+@Model
+final class MerchantRuleItem {
+    var keyword: String = ""
+    var category: String = ""
+    var bucketRaw: String = Bucket.daily.rawValue
+
+    init(keyword: String, category: String, bucket: Bucket) {
+        self.keyword = keyword
+        self.category = category
+        self.bucketRaw = bucket.rawValue
+    }
+
+    var rule: MerchantRule {
+        MerchantRule(keyword: keyword, category: category, bucket: Bucket(rawValue: bucketRaw) ?? .daily)
+    }
+}
