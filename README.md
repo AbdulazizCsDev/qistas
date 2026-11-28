@@ -52,9 +52,24 @@ cd Packages/QistasCore
 swift test
 ```
 
+## نسخة جديدة على الجوال (TestFlight)
+
+من تبويب **Actions** ← **TestFlight** ← **Run workflow**. يبني التطبيق ويوقّعه ويرفعه على App Store Connect، ويوصلك في تطبيق TestFlight بعد ما تخلص آبل المعالجة.
+
+يحتاج هالـ Secrets في الريبو (**Settings ← Secrets and variables ← Actions**):
+
+| الاسم | وش هو |
+|---|---|
+| `ASC_KEY_ID` | Key ID حق مفتاح App Store Connect API |
+| `ASC_ISSUER_ID` | Issuer ID من نفس الصفحة |
+| `ASC_KEY_P8` | محتوى ملف `AuthKey_XXXX.p8` كامل |
+| `APPLE_TEAM_ID` | Team ID من حساب المطور |
+
+التوقيع تلقائي عن طريق المفتاح، فما فيه شهادات محفوظة في الريبو.
+
 ## الجاي
 
-- [ ] رفع تلقائي على TestFlight (يحتاج مفتاح App Store Connect في GitHub Secrets)
+- [x] رفع على TestFlight
 - [ ] رسائل برق
 - [ ] الأسئلة بالكلام العادي عن طريق Claude
 - [ ] تتبع الزكاة (النصاب والحول الهجري)

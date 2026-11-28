@@ -26,10 +26,12 @@ targets:
       - package: QistasCore
     settings:
       base:
-        # Change this to your own ID before the first TestFlight upload.
-        PRODUCT_BUNDLE_IDENTIFIER: com.qistas.app
+        PRODUCT_BUNDLE_IDENTIFIER: com.abdulazizcsdev.qistas
         PRODUCT_NAME: Qistas
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: "YES"
+        # The app uses no custom encryption, so TestFlight won't ask on every upload.
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: "NO"
         INFOPLIST_KEY_CFBundleDisplayName: قسطاس
         INFOPLIST_KEY_UILaunchScreen_Generation: "YES"
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: "YES"
