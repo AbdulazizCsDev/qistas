@@ -6,28 +6,69 @@ extension Money {
 }
 
 /// A text field for riyal amounts bound to a halalas Int.
+///
+/// It edits plain text, so an empty amount shows the grey placeholder
+/// instead of a "0" you would have to delete first.
 struct RiyalField: View {
     let title: String
     @Binding var halalas: Int
+    @State private var text = ""
 
     var body: some View {
         HStack {
             Text(title)
             Spacer()
-            TextField("0", value: riyals, format: .number.precision(.fractionLength(0...2)))
+            TextField("0", text: $text)
                 .keyboardType(.decimalPad)
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: 140)
+                .keyboardDoneButton()
+                .onChange(of: text) { _, newText in
+                    let parsed = newText.isEmpty ? 0 : Money(userInput: newText)?.halalas
+                    if let parsed, parsed != halalas { halalas = parsed }
+                }
             Text("ر.س").foregroundStyle(.secondary)
+        }
+        .onAppear { text = Self.display(halalas) }
+        .onChange(of: halalas) { _, newValue in
+            let shown = text.isEmpty ? 0 : Money(userInput: text)?.halalas
+            if shown != newValue { text = Self.display(newValue) }
         }
     }
 
-    private var riyals: Binding<Double> {
-        Binding(
-            get: { Double(halalas) / 100 },
-            set: { halalas = Int(($0 * 100).rounded()) }
-        )
+    /// 0 → "" (placeholder shows), 720000 → "7200", 24950 → "249.5".
+    static func display(_ halalas: Int) -> String {
+        guard halalas != 0 else { return "" }
+        if halalas % 100 == 0 { return String(halalas / 100) }
+        let fraction = abs(halalas % 100)
+        let fractionText = fraction % 10 == 0 ? String(fraction / 10) : (fraction < 10 ? "0" : "") + String(fraction)
+        return String(halalas / 100) + "." + fractionText
     }
+}
+
+/// Number pads have no return key, so this adds a "تم" button above the
+/// keyboard while the field is focused. Only the focused field adds it,
+/// so a form with many fields never shows two buttons.
+private struct KeyboardDoneButton: ViewModifier {
+    @FocusState private var focused: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .focused($focused)
+            .toolbar {
+                if focused {
+                    ToolbarItemGroup(placement: .keyboard) {
+                        Spacer()
+                        Button("تم") { focused = false }
+                            .fontWeight(.semibold)
+                    }
+                }
+            }
+    }
+}
+
+extension View {
+    func keyboardDoneButton() -> some View { modifier(KeyboardDoneButton()) }
 }
 
 struct StatCard: View {

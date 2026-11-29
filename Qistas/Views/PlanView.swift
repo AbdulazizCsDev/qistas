@@ -84,8 +84,10 @@ struct SalarySection: View {
         Section {
             TextField("آخر أرقام الحساب الأساسي", text: $settings.mainAccount)
                 .keyboardType(.numberPad)
+                .keyboardDoneButton()
             TextField("آخر أرقام حساب الادخار", text: $settings.savingsAccount)
                 .keyboardType(.numberPad)
+                .keyboardDoneButton()
         } header: {
             Text("الحسابات")
         } footer: {

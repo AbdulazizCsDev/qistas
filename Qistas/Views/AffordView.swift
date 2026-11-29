@@ -17,6 +17,7 @@ struct AffordView: View {
                     TextField("وش تبي تشتري؟", text: $name)
                     TextField("السعر بالريال", text: $priceText)
                         .keyboardType(.decimalPad)
+                        .keyboardDoneButton()
                     Picker("طريقة الدفع", selection: $installments) {
                         Text("كاش").tag(1)
                         Text("٣ أقساط").tag(3)

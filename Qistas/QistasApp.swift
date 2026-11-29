@@ -8,6 +8,8 @@ struct QistasApp: App {
             RootView()
                 .environment(\.layoutDirection, .rightToLeft)
                 .environment(\.locale, Locale(identifier: "ar_SA"))
+                // Swiping down on any list or form hides the keyboard.
+                .scrollDismissesKeyboard(.interactively)
         }
         .modelContainer(SharedStore.container)
     }
