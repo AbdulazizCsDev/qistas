@@ -38,11 +38,6 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
         TARGETED_DEVICE_FAMILY: "1"
         CODE_SIGN_STYLE: Automatic
-      configs:
-        # Release builds go to TestFlight, so sign them for distribution.
-        # A development profile would need a registered device.
-        Release:
-          CODE_SIGN_IDENTITY: Apple Distribution
 
 schemes:
   Qistas:
