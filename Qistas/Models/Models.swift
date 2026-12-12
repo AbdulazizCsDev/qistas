@@ -30,7 +30,24 @@ enum ObligationSchedule: String, CaseIterable, Identifiable {
         switch self {
         case .monthly: return "شهري"
         case .installments: return "أقساط"
-        case .lumpSum: return "دفعة تغطي عدة شهور"
+        case .lumpSum: return "دفعة وحدة"
+        }
+    }
+
+    /// What the amount field means for this kind of payment.
+    var amountTitle: String {
+        switch self {
+        case .monthly: return "المبلغ بالشهر"
+        case .installments: return "قيمة القسط"
+        case .lumpSum: return "المبلغ كامل"
+        }
+    }
+
+    var explanation: String {
+        switch self {
+        case .monthly: return "يتكرر كل شهر، مثل الإيجار أو الجوال."
+        case .installments: return "قسط ثابت كل شهر لين تخلص الدفعات، مثل تابي أو تمارا."
+        case .lumpSum: return "تدفعه مرة وحدة ويغطي كم شهر، مثل تأمين السيارة. قسطاس يوزعه على الشهور."
         }
     }
 }
@@ -70,8 +87,8 @@ final class ObligationItem {
     var detail: String {
         switch schedule {
         case .monthly: return "شهري"
-        case .installments: return installmentsLeft > 0 ? "باقي \(installmentsLeft) دفعات" : "خلصت"
-        case .lumpSum: return "\(amount.formatted) تغطي \(coversMonths) شهور"
+        case .installments: return installmentsLeft > 0 ? "أقساط، باقي \(installmentsLeft)" : "أقساط خلصت"
+        case .lumpSum: return "دفعة \(amount.wholeText) لـ \(coversMonths) شهور"
         }
     }
 }

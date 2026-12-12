@@ -2,72 +2,138 @@ import SwiftUI
 import SwiftData
 import QistasCore
 
+/// The plan, in the order the salary is split:
+/// الراتب ← الالتزامات ← الادخار والمصروف اليومي ← الأهداف ← اللي يبقى للرغبات.
 struct PlanView: View {
     @Environment(\.modelContext) private var context
     @Query private var settingsList: [PlanSettings]
     @Query(sort: \ObligationItem.createdAt) private var obligations: [ObligationItem]
     @Query(sort: \GoalItem.priority) private var goals: [GoalItem]
-    @State private var showObligation = false
-    @State private var showGoal = false
+    @State private var addingObligation = false
+    @State private var addingGoal = false
+    @State private var editingObligation: ObligationItem?
+    @State private var editingGoal: GoalItem?
 
     var body: some View {
         NavigationStack {
             Form {
                 if let settings = settingsList.first {
                     SalarySection(settings: settings)
+                }
+
+                obligationsSection
+
+                if let settings = settingsList.first {
+                    MonthlySplitSection(settings: settings)
+                }
+
+                goalsSection
+
+                if let settings = settingsList.first {
                     summary(settings)
-                }
-
-                Section {
-                    ForEach(obligations) { item in
-                        HStack {
-                            VStack(alignment: .leading) {
-                                Text(item.name)
-                                Text("\(item.category) · \(item.detail)").font(.caption).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Text(item.monthlyShare.formatted).monospacedDigit()
-                        }
-                    }
-                    .onDelete { offsets in offsets.forEach { context.delete(obligations[$0]) } }
-                    Button("إضافة التزام", systemImage: "plus") { showObligation = true }
-                } header: {
-                    Text("الالتزامات")
-                } footer: {
-                    Text("المصاريف اللي تنصرف على تصنيف الالتزام (مثل «بنزين») تنحسب منه تلقائياً.")
-                }
-
-                Section("الأهداف (بالترتيب)") {
-                    ForEach(goals) { goal in
-                        HStack {
-                            Text("\(goal.priority).")
-                            Text(goal.name)
-                            Spacer()
-                            Text(Money(halalas: goal.targetHalalas).formatted).monospacedDigit()
-                        }
-                    }
-                    .onDelete { offsets in offsets.forEach { context.delete(goals[$0]) } }
-                    Button("إضافة هدف", systemImage: "plus") { showGoal = true }
+                    AccountsSection(settings: settings)
                 }
             }
             .navigationTitle("الخطة")
-            .sheet(isPresented: $showObligation) { ObligationForm() }
-            .sheet(isPresented: $showGoal) { GoalForm(nextPriority: (goals.map(\.priority).max() ?? 0) + 1) }
+            .sheet(isPresented: $addingObligation) {
+                ObligationForm(existing: nil, ownCategories: ownCategories)
+            }
+            .sheet(item: $editingObligation) { item in
+                ObligationForm(existing: item, ownCategories: ownCategories)
+            }
+            .sheet(isPresented: $addingGoal) {
+                GoalForm(existing: nil, nextPriority: (goals.map(\.priority).max() ?? 0) + 1)
+            }
+            .sheet(item: $editingGoal) { goal in
+                GoalForm(existing: goal, nextPriority: goal.priority)
+            }
             .onAppear { _ = Ledger.settings(in: context) }
+        }
+    }
+
+    private var ownCategories: [String] { obligations.map(\.category) }
+
+    private var obligationsSection: some View {
+        Section {
+            ForEach(obligations) { item in
+                Button { editingObligation = item } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item.name)
+                            Text(item.detail)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Text(item.monthlyShare.wholeText)
+                            .monospacedDigit()
+                    }
+                    .contentShape(Rectangle())
+                }
+                .foregroundStyle(.primary)
+            }
+            .onDelete { offsets in offsets.forEach { context.delete(obligations[$0]) } }
+            Button("إضافة التزام", systemImage: "plus") { addingObligation = true }
+        } header: {
+            Text("2. الالتزامات")
+        } footer: {
+            if obligations.isEmpty {
+                Text("الإيجار والجوال والأقساط والبنزين وأي شي ثابت كل شهر.")
+            } else {
+                let total = obligations.map(\.monthlyShare).sum()
+                Text("المجموع \(total.wholeText) بالشهر. اضغط على أي التزام لتعديله، واسحبه يسار للحذف.")
+            }
+        }
+    }
+
+    private var goalsSection: some View {
+        Section {
+            ForEach(goals) { goal in
+                Button { editingGoal = goal } label: {
+                    HStack {
+                        Text(goal.name)
+                        Spacer()
+                        let saved = Money(halalas: goal.savedHalalas)
+                        let target = Money(halalas: goal.targetHalalas)
+                        Text(saved > .zero ? "\(saved.wholeFormatted) من \(target.wholeText)" : target.wholeText)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .foregroundStyle(.primary)
+            }
+            .onDelete { offsets in offsets.forEach { context.delete(goals[$0]) } }
+            Button("إضافة هدف", systemImage: "plus") { addingGoal = true }
+        } header: {
+            Text("4. الأهداف")
+        } footer: {
+            Text("تتجمع من الادخار بالترتيب: الأول يخلص، بعدين اللي بعده.")
         }
     }
 
     private func summary(_ settings: PlanSettings) -> some View {
         let plan = Ledger.plan(settings: settings, obligations: obligations)
-        return Section("الخلاصة الشهرية") {
-            LabeledContent("الراتب", value: plan.salary.riyalText)
-            LabeledContent("الالتزامات", value: "- " + plan.plannedObligations.riyalText)
-            LabeledContent("الادخار", value: "- " + plan.savingsTarget.riyalText)
-            LabeledContent("المصروف اليومي", value: "- " + plan.dailyBudget.riyalText)
-            LabeledContent("يبقى للرغبات", value: plan.plannedWishBudget.riyalText)
+        let left = plan.plannedWishBudget
+        return Section {
+            LabeledContent("الراتب", value: plan.salary.wholeText)
+            LabeledContent("الالتزامات", value: "− " + plan.plannedObligations.wholeText)
+            LabeledContent("الادخار", value: "− " + plan.savingsTarget.wholeText)
+            LabeledContent("المصروف اليومي", value: "− " + plan.dailyBudget.wholeText)
+            LabeledContent("يبقى للرغبات", value: left.wholeText)
                 .fontWeight(.semibold)
-                .foregroundStyle(plan.plannedWishBudget.isNegative ? .red : .green)
+                .foregroundStyle(left.isNegative ? .red : .green)
+        } header: {
+            Text("5. النتيجة كل شهر")
+        } footer: {
+            if left.isNegative {
+                Text("الخطة أكبر من الراتب بـ \(left.magnitude.wholeText). خفّف الادخار أو المصروف اليومي أو أحد الالتزامات.")
+                    .foregroundStyle(.red)
+            } else {
+                Text("هذا اللي تقدر تصرفه على الرغبات بدون ما تمس شي ثاني.")
+            }
         }
+        .monospacedDigit()
     }
 }
 
@@ -75,12 +141,44 @@ struct SalarySection: View {
     @Bindable var settings: PlanSettings
 
     var body: some View {
-        Section("الراتب والتوزيع") {
+        Section("1. الراتب") {
             RiyalField(title: "الراتب", halalas: $settings.salaryHalalas)
-            Stepper("ينزل يوم \(settings.payday)", value: $settings.payday, in: 1...31)
-            RiyalField(title: "المصروف اليومي بالشهر", halalas: $settings.dailyBudgetHalalas)
-            RiyalField(title: "الادخار بالشهر", halalas: $settings.savingsTargetHalalas)
+            Picker("ينزل يوم", selection: $settings.payday) {
+                ForEach(1...31, id: \.self) { Text("\($0)").tag($0) }
+            }
         }
+    }
+}
+
+struct MonthlySplitSection: View {
+    @Bindable var settings: PlanSettings
+
+    var body: some View {
+        Section {
+            RiyalField(title: "الادخار", halalas: $settings.savingsTargetHalalas)
+            RiyalField(
+                title: "المصروف اليومي",
+                halalas: $settings.dailyBudgetHalalas,
+                hint: dailyHint
+            )
+        } header: {
+            Text("3. الادخار والمصروف اليومي (للشهر كامل)")
+        } footer: {
+            Text("المصروف اليومي: الأكل والقهوة والبقالة وأي شي صغير. اكتب مجموعه للشهر، وقسطاس يقسمه على الأيام.")
+        }
+    }
+
+    private var dailyHint: String? {
+        let monthly = Money(halalas: settings.dailyBudgetHalalas)
+        guard monthly > .zero else { return nil }
+        return "يعني تقريباً \((monthly / 30).wholeText) باليوم"
+    }
+}
+
+struct AccountsSection: View {
+    @Bindable var settings: PlanSettings
+
+    var body: some View {
         Section {
             TextField("آخر أرقام الحساب الأساسي", text: $settings.mainAccount)
                 .keyboardType(.numberPad)
@@ -89,9 +187,9 @@ struct SalarySection: View {
                 .keyboardType(.numberPad)
                 .keyboardDoneButton()
         } header: {
-            Text("الحسابات")
+            Text("الحسابات (اختياري)")
         } footer: {
-            Text("عشان يعرف قسطاس التحويلات بين حساباتك، ويحسب كم سحبت من الادخار.")
+            Text("آخر 4 أرقام تكفي. عشان يعرف قسطاس التحويلات بين حساباتك، ويحسب كم سحبت من الادخار.")
         }
     }
 }
@@ -99,97 +197,178 @@ struct SalarySection: View {
 struct ObligationForm: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
-    @State private var name = ""
-    @State private var category = ""
-    @State private var halalas = 0
-    @State private var schedule: ObligationSchedule = .monthly
-    @State private var installmentsLeft = 4
-    @State private var coversMonths = 3
+    let existing: ObligationItem?
+    let ownCategories: [String]
+    @State private var name: String
+    @State private var category: String
+    @State private var halalas: Int
+    @State private var schedule: ObligationSchedule
+    @State private var installmentsLeft: Int
+    @State private var coversMonths: Int
 
-    private let suggestions = ["إيجار", "بنزين", "جوال", "أقساط", "اشتراكات", "نادي", "مطعم", "حلاقة", "غسيل سيارة", "مصروف الأهل"]
+    init(existing: ObligationItem?, ownCategories: [String]) {
+        self.existing = existing
+        self.ownCategories = ownCategories
+        _name = State(initialValue: existing?.name ?? "")
+        _category = State(initialValue: existing?.category ?? "")
+        _halalas = State(initialValue: existing?.amountHalalas ?? 0)
+        _schedule = State(initialValue: existing?.schedule ?? .monthly)
+        _installmentsLeft = State(initialValue: max(existing?.installmentsLeft ?? 4, 1))
+        _coversMonths = State(initialValue: max(existing?.coversMonths ?? 3, 2))
+    }
 
     var body: some View {
         NavigationStack {
             Form {
-                TextField("الاسم (مثل: إيجار)", text: $name)
-                TextField("التصنيف", text: $category)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack {
-                        ForEach(suggestions, id: \.self) { s in
-                            Button(s) {
-                                category = s
-                                if name.isEmpty { name = s }
+                Section {
+                    ChipPicker(
+                        options: ObligationCategories.merged(with: ownCategories),
+                        selection: Binding(
+                            get: { category },
+                            set: { picked in
+                                // Follow the chip while the name still matches the old one.
+                                if name.isEmpty || name == category { name = picked }
+                                category = picked
                             }
-                            .buttonStyle(.bordered)
-                            .font(.caption)
+                        )
+                    )
+                    TextField("الاسم (مثل: إيجار)", text: $name)
+                } header: {
+                    Text("وش هو؟")
+                } footer: {
+                    if !effectiveCategory.isEmpty {
+                        Text("مشترياتك المصنفة «\(effectiveCategory)» تنحسب من هذا الالتزام، مو من المصروف اليومي.")
+                    }
+                }
+
+                Section {
+                    Picker("طريقة الدفع", selection: $schedule) {
+                        ForEach(ObligationSchedule.allCases) { Text($0.arabicName).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    RiyalField(title: schedule.amountTitle, halalas: $halalas)
+                    if schedule == .installments {
+                        Stepper("باقي \(installmentsLeft) دفعات", value: $installmentsLeft, in: 1...60)
+                    }
+                    if schedule == .lumpSum {
+                        Stepper("تغطي \(coversMonths) شهور", value: $coversMonths, in: 2...24)
+                    }
+                } header: {
+                    Text("كم وكيف تدفعه؟")
+                } footer: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(schedule.explanation)
+                        if schedule == .lumpSum, halalas > 0 {
+                            Text("يعني \((Money(halalas: halalas) / coversMonths).wholeText) بالشهر في خطتك.")
+                                .fontWeight(.semibold)
                         }
                     }
                 }
-                RiyalField(title: "المبلغ", halalas: $halalas)
-                Picker("الدفع", selection: $schedule) {
-                    ForEach(ObligationSchedule.allCases) { Text($0.arabicName).tag($0) }
-                }
-                if schedule == .installments {
-                    Stepper("باقي \(installmentsLeft) دفعات", value: $installmentsLeft, in: 1...60)
-                }
-                if schedule == .lumpSum {
-                    Stepper("تغطي \(coversMonths) شهور", value: $coversMonths, in: 2...24)
+
+                if let message = problem, !(name.isEmpty && halalas == 0) {
+                    Text(message)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
                 }
             }
-            .navigationTitle("التزام جديد")
+            .navigationTitle(existing == nil ? "التزام جديد" : "تعديل الالتزام")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("إلغاء") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("حفظ") {
-                        let item = ObligationItem(
-                            name: name,
-                            category: category.isEmpty ? name : category,
-                            amount: Money(halalas: halalas),
-                            schedule: schedule,
-                            installmentsLeft: installmentsLeft,
-                            coversMonths: coversMonths
-                        )
-                        context.insert(item)
-                        dismiss()
-                    }
-                    .disabled(name.isEmpty || halalas <= 0)
+                    Button("حفظ") { save() }
+                        .disabled(problem != nil)
                 }
             }
         }
+    }
+
+    private var trimmedName: String { name.trimmingCharacters(in: .whitespaces) }
+    private var effectiveCategory: String { category.isEmpty ? trimmedName : category }
+
+    private var problem: String? {
+        if trimmedName.isEmpty { return "اكتب اسم الالتزام أو اختر واحد من فوق." }
+        if halalas <= 0 { return "اكتب المبلغ." }
+        return nil
+    }
+
+    private func save() {
+        let item = existing ?? ObligationItem(name: "", category: "", amount: .zero, schedule: .monthly)
+        item.name = trimmedName
+        item.category = effectiveCategory
+        item.amountHalalas = halalas
+        item.scheduleRaw = schedule.rawValue
+        item.installmentsLeft = installmentsLeft
+        item.coversMonths = coversMonths
+        if existing == nil { context.insert(item) }
+        dismiss()
     }
 }
 
 struct GoalForm: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
-    let nextPriority: Int
-    @State private var name = ""
-    @State private var target = 0
-    @State private var saved = 0
-    @State private var priority = 1
+    let existing: GoalItem?
+    @State private var name: String
+    @State private var target: Int
+    @State private var saved: Int
+    @State private var priority: Int
+
+    init(existing: GoalItem?, nextPriority: Int) {
+        self.existing = existing
+        _name = State(initialValue: existing?.name ?? "")
+        _target = State(initialValue: existing?.targetHalalas ?? 0)
+        _saved = State(initialValue: existing?.savedHalalas ?? 0)
+        _priority = State(initialValue: existing?.priority ?? nextPriority)
+    }
 
     var body: some View {
         NavigationStack {
             Form {
-                TextField("الهدف (مثل: جوال)", text: $name)
-                RiyalField(title: "المبلغ المطلوب", halalas: $target)
-                RiyalField(title: "جمعت منه", halalas: $saved)
-                Stepper("الأولوية \(priority)", value: $priority, in: 1...20)
+                Section {
+                    TextField("الهدف (مثل: جوال جديد)", text: $name)
+                    RiyalField(title: "كم يكلف؟", halalas: $target)
+                    RiyalField(title: "جمعت له لين الحين", halalas: $saved, hint: "اتركه فاضي لو ما بديت.")
+                }
+                Section {
+                    Stepper("رقم \(priority) في الترتيب", value: $priority, in: 1...20)
+                } footer: {
+                    Text("رقم 1 يتجمع له أول.")
+                }
+                if let problem, !(name.isEmpty && target == 0) {
+                    Text(problem)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                }
             }
-            .navigationTitle("هدف جديد")
+            .navigationTitle(existing == nil ? "هدف جديد" : "تعديل الهدف")
             .navigationBarTitleDisplayMode(.inline)
-            .onAppear { priority = nextPriority }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("إلغاء") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("حفظ") {
-                        context.insert(GoalItem(name: name, target: Money(halalas: target), saved: Money(halalas: saved), priority: priority))
-                        dismiss()
-                    }
-                    .disabled(name.isEmpty || target <= 0)
+                    Button("حفظ") { save() }
+                        .disabled(problem != nil)
                 }
             }
         }
+    }
+
+    private var trimmedName: String { name.trimmingCharacters(in: .whitespaces) }
+
+    private var problem: String? {
+        if trimmedName.isEmpty { return "اكتب اسم الهدف." }
+        if target <= 0 { return "اكتب كم يكلف." }
+        if saved > target { return "اللي جمعته أكبر من سعر الهدف." }
+        return nil
+    }
+
+    private func save() {
+        let goal = existing ?? GoalItem(name: "", target: .zero, priority: priority)
+        goal.name = trimmedName
+        goal.targetHalalas = target
+        goal.savedHalalas = saved
+        goal.priority = priority
+        if existing == nil { context.insert(goal) }
+        dismiss()
     }
 }

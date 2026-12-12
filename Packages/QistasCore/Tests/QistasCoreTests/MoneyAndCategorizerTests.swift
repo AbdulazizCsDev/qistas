@@ -26,6 +26,15 @@ final class MoneyTests: XCTestCase {
         XCTAssertEqual(Money(riyals: -6500).formatted, "-6,500")
     }
 
+    func testWholeRiyals() {
+        XCTAssertEqual(Money(halalas: 123450).wholeFormatted, "1,235")
+        XCTAssertEqual(Money(halalas: 123449).wholeFormatted, "1,234")
+        XCTAssertEqual(Money(riyals: 7200).wholeFormatted, "7,200")
+        XCTAssertEqual(Money(halalas: 49).wholeFormatted, "0")
+        XCTAssertEqual(Money(halalas: -650049).wholeFormatted, "-6,500")
+        XCTAssertEqual(Money(halalas: -150).roundedToRiyal, Money(riyals: -2))
+    }
+
     func testRoundingUpDivision() {
         XCTAssertEqual(Money(riyals: 100).dividedRoundingUp(by: 3), Money(halalas: 3334))
     }

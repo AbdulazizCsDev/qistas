@@ -39,28 +39,13 @@ struct DashboardView: View {
         let withdrawn = Ledger.savingsWithdrawn(transactions: transactions, cycle: cycle, settings: settings)
 
         VStack(spacing: 14) {
-            headline(snapshot: snapshot, plan: plan)
+            headline(snapshot: snapshot)
 
             ForEach(pending) { item in
                 ReviewCard(item: item)
             }
 
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                StatCard(
-                    title: "الالتزامات",
-                    systemImage: "lock",
-                    value: snapshot.committed.formatted,
-                    note: "انخصم منها \(snapshot.obligationsPaid.formatted)"
-                )
-                StatCard(
-                    title: "الادخار",
-                    systemImage: "banknote",
-                    value: plan.savingsTarget.formatted,
-                    note: withdrawn > .zero ? "سحبت من الادخار \(withdrawn.formatted)" : "ينحجز أول الشهر"
-                )
-            }
-
-            dailyCard(snapshot: snapshot, plan: plan, activity: activity)
+            monthCard(snapshot: snapshot, plan: plan, activity: activity, withdrawn: withdrawn)
 
             if !goals.isEmpty {
                 goalsCard(plan: plan)
@@ -72,16 +57,19 @@ struct DashboardView: View {
         }
     }
 
-    private func headline(snapshot: BudgetSnapshot, plan: BudgetPlan) -> some View {
+    /// One number that matters, and one line under it.
+    private func headline(snapshot: BudgetSnapshot) -> some View {
         VStack(spacing: 6) {
-            Text("المتاح لك للرغبات هالشهر")
+            Text("تقدر تصرف على الرغبات")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
-            Text(snapshot.availableForWishes.riyalText)
+            Text(snapshot.availableForWishes.wholeText)
                 .font(.system(size: 40, weight: .bold, design: .rounded))
                 .monospacedDigit()
                 .foregroundStyle(snapshot.availableForWishes.isNegative ? .red : .green)
-            Text("باقي \(snapshot.daysRemaining) يوم على الراتب")
+            Text(snapshot.availableForWishes.isNegative
+                 ? "صرفت أكثر من خطتك لهالشهر"
+                 : "لين الراتب، بعد ما تحسب كل شي ثاني")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Button {
@@ -98,23 +86,55 @@ struct DashboardView: View {
         .background(.background.secondary, in: RoundedRectangle(cornerRadius: 18))
     }
 
-    private func dailyCard(snapshot: BudgetSnapshot, plan: BudgetPlan, activity: CycleActivity) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+    /// Where this month stands, every line in the same "X من Y" shape.
+    private func monthCard(snapshot: BudgetSnapshot, plan: BudgetPlan, activity: CycleActivity, withdrawn: Money) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Label("المصروف اليومي", systemImage: "cart")
+                Text("هالشهر")
+                    .font(.headline)
+                Spacer()
+                Text("باقي \(snapshot.daysRemaining) يوم على الراتب")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                Spacer()
-                Text("صرفت \(activity.dailySpent.formatted) من \(plan.dailyBudget.formatted)")
-                    .font(.caption)
-                    .monospacedDigit()
             }
-            ProgressRow(spent: activity.dailySpent, budget: plan.dailyBudget)
-            Text(snapshot.dailyOverspend > .zero
-                 ? "تجاوزت المصروف اليومي بـ \(snapshot.dailyOverspend.formatted)، وانخصمت من الرغبات"
-                 : "المسموح اليوم: \(snapshot.todayAllowance.riyalText)")
-                .font(.caption2)
-                .foregroundStyle(snapshot.dailyOverspend > .zero ? .red : .secondary)
+
+            BudgetLine(
+                title: "المصروف اليومي",
+                systemImage: "cart",
+                spent: activity.dailySpent,
+                budget: plan.dailyBudget,
+                note: snapshot.dailyOverspend > .zero
+                    ? "تجاوزته بـ \(snapshot.dailyOverspend.wholeText)، وانخصمت من الرغبات."
+                    : "تقدر تصرف اليوم \(snapshot.todayAllowance.wholeText).",
+                noteIsWarning: snapshot.dailyOverspend > .zero
+            )
+
+            if plan.plannedObligations > .zero || snapshot.obligationsPaid > .zero {
+                BudgetLine(
+                    title: "الالتزامات",
+                    systemImage: "lock",
+                    spent: snapshot.obligationsPaid,
+                    budget: snapshot.committed,
+                    verb: "دفعت"
+                )
+            }
+
+            if plan.savingsTarget > .zero || withdrawn > .zero {
+                HStack {
+                    Label("الادخار", systemImage: "banknote")
+                        .font(.subheadline)
+                    Spacer()
+                    Text("\(plan.savingsTarget.wholeText) محجوزة")
+                        .font(.subheadline)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+                if withdrawn > .zero {
+                    Text("سحبت من الادخار \(withdrawn.wholeText) هالشهر.")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
+            }
         }
         .padding(12)
         .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14))
@@ -128,15 +148,11 @@ struct DashboardView: View {
             uniqueKeysWithValues: BudgetEngine.project(goals: savingsGoals, monthlySavings: plan.savingsTarget).map { ($0.id, $0.monthsFromNow) }
         )
         return VStack(alignment: .leading, spacing: 10) {
-            Label("الأهداف", systemImage: "star")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            Text("الأهداف")
+                .font(.headline)
             ForEach(goals) { goal in
                 HStack {
                     Text(goal.name)
-                    Text(Money(halalas: goal.targetHalalas).formatted)
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
                     Spacer()
                     Text(goalBadge(projections[goal.stableID] ?? nil))
                         .font(.caption)
@@ -154,8 +170,9 @@ struct DashboardView: View {
         guard let months else { return "حدد مبلغ ادخار" }
         switch months {
         case 0: return "جاهز"
-        case 1: return "الشهر الجاي"
-        default: return "بعد \(months) شهور"
+        case 1: return "يجهز الشهر الجاي"
+        case 2: return "يجهز بعد شهرين"
+        default: return "يجهز بعد \(months) شهور"
         }
     }
 }
@@ -185,10 +202,15 @@ struct ReviewCard: View {
     }
 
     private var question: String {
-        let who = item.counterparty.isEmpty ? "" : " \(item.counterparty)"
         switch item.kind {
-        case .incomingTransfer: return "وصلك \(item.amount.riyalText) من\(who). وش هي؟"
-        case .outgoingTransfer: return "حوّلت \(item.total.riyalText) لـ\(who). وش هي؟"
+        case .incomingTransfer:
+            return item.counterparty.isEmpty
+                ? "وصلك \(item.amount.riyalText). وش هي؟"
+                : "وصلك \(item.amount.riyalText) من \(item.counterparty). وش هي؟"
+        case .outgoingTransfer:
+            return item.counterparty.isEmpty
+                ? "حوّلت \(item.total.riyalText). وش هي؟"
+                : "حوّلت \(item.total.riyalText) لـ\(item.counterparty). وش هي؟"
         default: return "\(item.kind.arabicName): \(item.rawText.prefix(60))"
         }
     }

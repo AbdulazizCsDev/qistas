@@ -67,6 +67,7 @@ struct TransactionRow: View {
     }
 
     private var amountText: String {
+        if item.kind == .unknown && item.total == .zero { return "—" }
         switch item.kind.direction {
         case .inflow: return "+" + item.total.formatted
         case .outflow: return "-" + item.total.formatted
@@ -114,33 +115,52 @@ struct PasteSMSView: View {
 struct ManualEntryView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
+    @Query(sort: \ObligationItem.createdAt) private var obligations: [ObligationItem]
     @State private var title = ""
     @State private var halalas = 0
     @State private var bucket: Bucket = .daily
     @State private var category = "أخرى"
     @State private var date = Date()
 
+    private let buckets: [Bucket] = [.daily, .obligation, .wish, .income]
+
     var body: some View {
         NavigationStack {
             Form {
-                TextField("وش هي؟", text: $title)
-                RiyalField(title: "المبلغ", halalas: $halalas)
-                Picker("النوع", selection: $bucket) {
-                    ForEach([Bucket.daily, .obligation, .wish, .income], id: \.self) { b in
-                        Text(b.arabicName).tag(b)
-                    }
+                Section {
+                    RiyalField(title: "المبلغ", halalas: $halalas)
+                    TextField("وش هي؟ (اختياري)", text: $title)
                 }
-                TextField("التصنيف", text: $category)
-                DatePicker("التاريخ", selection: $date)
+
+                Section {
+                    Picker("ينحسب من", selection: $bucket) {
+                        ForEach(buckets, id: \.self) { b in
+                            Text(b.arabicName).tag(b)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    ChipPicker(options: categories, selection: $category)
+                } header: {
+                    Text("ينحسب من")
+                } footer: {
+                    Text(bucketExplanation)
+                }
+
+                DatePicker("التاريخ", selection: $date, in: ...Date(), displayedComponents: .date)
             }
             .navigationTitle("إضافة يدوية")
             .navigationBarTitleDisplayMode(.inline)
+            .onChange(of: bucket) { _, newBucket in
+                let options = options(for: newBucket)
+                if !options.contains(category) { category = options.first ?? "أخرى" }
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("إلغاء") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("حفظ") {
                         let kind: TransactionKind = bucket == .income ? .incomingTransfer : .manual
-                        let item = TransactionItem(date: date, amount: Money(halalas: halalas), kind: kind, bucket: bucket, category: category, counterparty: title)
+                        let name = title.trimmingCharacters(in: .whitespaces)
+                        let item = TransactionItem(date: date, amount: Money(halalas: halalas), kind: kind, bucket: bucket, category: category, counterparty: name)
                         context.insert(item)
                         dismiss()
                     }
@@ -149,12 +169,34 @@ struct ManualEntryView: View {
             }
         }
     }
+
+    private var categories: [String] { options(for: bucket) }
+
+    /// For obligations, the person's own obligation names come first, so the
+    /// payment counts toward the right line in the plan.
+    private func options(for bucket: Bucket) -> [String] {
+        if bucket == .obligation {
+            return ObligationCategories.merged(with: obligations.map(\.category))
+        }
+        return bucket.suggestedCategories
+    }
+
+    private var bucketExplanation: String {
+        switch bucket {
+        case .daily: return "أكل وقهوة وبقالة وأي مصروف صغير."
+        case .obligation: return "ينخصم من الالتزام اللي بنفس الاسم في خطتك."
+        case .wish: return "شي تبيه مو ضروري، ينخصم من المتاح للرغبات."
+        case .income: return "فلوس وصلتك غير الراتب، تزيد المتاح للرغبات."
+        default: return ""
+        }
+    }
 }
 
 struct EditTransactionView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @Bindable var item: TransactionItem
+    @Query(sort: \ObligationItem.createdAt) private var obligations: [ObligationItem]
     @State private var rememberRule = true
 
     var body: some View {
@@ -167,6 +209,12 @@ struct EditTransactionView: View {
                 }
                 Section("التصنيف") {
                     TextField("التصنيف", text: $item.category)
+                    if item.bucket == .obligation {
+                        ChipPicker(
+                            options: ObligationCategories.merged(with: obligations.map(\.category)),
+                            selection: $item.category
+                        )
+                    }
                     Picker("يحسب كـ", selection: Binding(get: { item.bucket }, set: { item.bucket = $0; item.needsReview = false })) {
                         ForEach(Bucket.allCases.filter { $0 != .review }, id: \.self) { b in
                             Text(b.arabicName).tag(b)

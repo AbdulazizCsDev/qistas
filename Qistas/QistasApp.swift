@@ -7,7 +7,9 @@ struct QistasApp: App {
         WindowGroup {
             RootView()
                 .environment(\.layoutDirection, .rightToLeft)
-                .environment(\.locale, Locale(identifier: "ar_SA"))
+                // Arabic text with Western digits everywhere, the same digits the bank
+                // messages and amounts use. Plain "ar_SA" mixes ١٢ and 12 on one screen.
+                .environment(\.locale, Locale(identifier: "ar_SA@numbers=latn"))
                 // Swiping down on any list or form hides the keyboard.
                 .scrollDismissesKeyboard(.interactively)
         }

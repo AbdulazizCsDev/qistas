@@ -7,7 +7,7 @@ struct AffordView: View {
     let plan: BudgetPlan
 
     @State private var name = ""
-    @State private var priceText = ""
+    @State private var priceHalalas = 0
     @State private var installments = 1
 
     var body: some View {
@@ -15,18 +15,17 @@ struct AffordView: View {
             Form {
                 Section {
                     TextField("وش تبي تشتري؟", text: $name)
-                    TextField("السعر بالريال", text: $priceText)
-                        .keyboardType(.decimalPad)
-                        .keyboardDoneButton()
+                    RiyalField(title: "السعر", halalas: $priceHalalas)
                     Picker("طريقة الدفع", selection: $installments) {
                         Text("كاش").tag(1)
-                        Text("٣ أقساط").tag(3)
-                        Text("٤ أقساط").tag(4)
+                        Text("3 أقساط").tag(3)
+                        Text("4 أقساط").tag(4)
                     }
                     .pickerStyle(.segmented)
                 }
 
-                if let price = Money(userInput: priceText), price > .zero {
+                if priceHalalas > 0 {
+                    let price = Money(halalas: priceHalalas)
                     Section("الجواب") {
                         let result = BudgetEngine.canAfford(
                             price: price,
@@ -46,16 +45,13 @@ struct AffordView: View {
                                 .foregroundStyle(fits ? .green : .orange)
                         }
                     }
-                } else if !priceText.isEmpty {
-                    Text("اكتب السعر بالأرقام")
-                        .foregroundStyle(.red)
-                        .font(.footnote)
                 }
 
                 Section {
-                    LabeledContent("المتاح للرغبات الحين", value: snapshot.availableForWishes.riyalText)
-                    LabeledContent("ميزانية الرغبات بالشهر", value: max(plan.plannedWishBudget, .zero).riyalText)
+                    LabeledContent("المتاح للرغبات الحين", value: snapshot.availableForWishes.wholeText)
+                    LabeledContent("يتوفر للرغبات كل شهر", value: max(plan.plannedWishBudget, .zero).wholeText)
                 }
+                .monospacedDigit()
             }
             .navigationTitle("أقدر أشتريه؟")
             .navigationBarTitleDisplayMode(.inline)
@@ -81,13 +77,13 @@ struct AffordView: View {
     private func explanation(_ result: AffordabilityResult, price: Money) -> String {
         switch result.verdict {
         case .buyNow, .buyNowTight:
-            return "بيبقى لك \(result.remainingAfter.riyalText) للرغبات لين الراتب، وما يمس التزاماتك ولا ادخارك ولا مصروفك اليومي."
+            return "بيبقى لك \(result.remainingAfter.wholeText) للرغبات لين الراتب، وما يمس التزاماتك ولا ادخارك ولا مصروفك اليومي."
         case .waitNextCycle:
-            return "ينقصك \((price - max(snapshot.availableForWishes, .zero)).riyalText). مع الراتب الجاي يتوفر لك."
+            return "ينقصك \((price - max(snapshot.availableForWishes, .zero)).wholeText). مع الراتب الجاي يتوفر لك."
         case .waitCycles:
             return "سعره أكبر من اللي يتوفر لك للرغبات في شهر واحد، فتحتاج تجمع له كم شهر."
         case .makeItAGoal:
-            return "يحتاج أكثر من ٣ شهور من ميزانية الرغبات. أضفه في الأهداف عشان يتجمع له من الادخار."
+            return "يحتاج أكثر من 3 شهور من ميزانية الرغبات. أضفه في الأهداف عشان يتجمع له من الادخار."
         }
     }
 

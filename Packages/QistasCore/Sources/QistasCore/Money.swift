@@ -58,6 +58,17 @@ public struct Money: Hashable, Comparable, Codable, Sendable, CustomStringConver
         return sign + whole + "." + (fraction < 10 ? "0" : "") + String(fraction)
     }
 
+    /// Rounded to the nearest whole riyal (half away from zero), for summary screens
+    /// where halalas are only noise.
+    public var roundedToRiyal: Money {
+        let absolute = Swift.abs(halalas)
+        let riyals = (absolute + 50) / 100
+        return Money(halalas: (halalas < 0 ? -riyals : riyals) * 100)
+    }
+
+    /// Whole riyals with thousands grouping, e.g. 123450 → "1,235", -650049 → "-6,500".
+    public var wholeFormatted: String { roundedToRiyal.formatted }
+
     public var description: String { formatted + " SAR" }
 
     static func grouped(_ value: Int) -> String {
