@@ -205,11 +205,13 @@ struct InboxView: View {
                 } label: {
                     HStack {
                         Text(group.name)
-                        Text(group.items.count == 1 ? "مرة" : "\(group.items.count) مرات")
+                        Text(counted(group.items.count, one: "مرة", two: "مرتين", few: "مرات"))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         Spacer()
-                        Text(group.total.wholeText).monospacedDigit()
+                        // More came back than went out, like a shared bill paid back.
+                        Text(group.total.isNegative ? "رجع لك \(group.total.magnitude.wholeText)" : group.total.wholeText)
+                            .monospacedDigit()
                     }
                 }
             }
@@ -245,12 +247,9 @@ extension Ledger.Answered {
 
     var text: String {
         if answer == AnswerOption.notMoneyCategory { return "تمام، ما راح أسألك عن مثلها." }
-        let others = count - 1
-        switch others {
-        case 0: return "تمام، «\(answer)»."
-        case 1: return "تمام، «\(answer)». ورتّبت معها وحدة ثانية."
-        default: return "تمام، «\(answer)». ورتّبت معها \(others) ثانية."
-        }
+        guard count > 1 else { return "تمام، «\(answer)»." }
+        let others = counted(count - 1, one: "عملية", two: "عمليتين", few: "عمليات")
+        return "تمام، «\(answer)». ورتّبت معها \(others) بعد."
     }
 }
 

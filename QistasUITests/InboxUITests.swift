@@ -28,7 +28,7 @@ final class InboxUITests: XCTestCase {
 
         app.buttons["بقالة"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["confirmation"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["confirmation"].label.contains("2"), "the two earlier ones were filed too")
+        XCTAssertTrue(app.staticTexts["confirmation"].label.contains("عمليتين"), "the two earlier ones were filed too")
         picture("2-answered")
 
         // Next question: the transfer, then the unreadable one.

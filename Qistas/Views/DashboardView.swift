@@ -115,10 +115,12 @@ struct DashboardView: View {
                 systemImage: "cart",
                 spent: activity.dailySpent,
                 budget: plan.dailyBudget,
-                note: snapshot.dailyOverspend > .zero
+                note: plan.dailyBudget == .zero
+                    ? "ما حددت له مبلغ في الخطة، فينحسب من الرغبات."
+                    : snapshot.dailyOverspend > .zero
                     ? "تجاوزته بـ \(snapshot.dailyOverspend.wholeText)، وانخصمت من الرغبات."
                     : "تقدر تصرف اليوم \(snapshot.todayAllowance.wholeText).",
-                noteIsWarning: snapshot.dailyOverspend > .zero
+                noteIsWarning: plan.dailyBudget > .zero && snapshot.dailyOverspend > .zero
             )
 
             if plan.plannedObligations > .zero || snapshot.obligationsPaid > .zero {

@@ -8,6 +8,15 @@ extension Money {
     var wholeText: String { wholeFormatted + " ر.س" }
 }
 
+/// Counted nouns the way Arabic says them: "مرة", "مرتين", "3 مرات", "11 مرة".
+func counted(_ count: Int, one: String, two: String, few: String) -> String {
+    switch count {
+    case 1: return one
+    case 2: return two
+    default: return (3...10).contains(count % 100) ? "\(count) \(few)" : "\(count) \(one)"
+    }
+}
+
 /// A text field for riyal amounts bound to a halalas Int.
 ///
 /// While you type it shows plain digits ("15000"), and once you leave the field it

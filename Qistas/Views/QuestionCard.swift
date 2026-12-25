@@ -23,7 +23,7 @@ struct QuestionCard: View {
                     .foregroundStyle(.secondary)
                 headline
                 if items.count > 1 {
-                    Text("تكررت \(items.count) مرات، مجموعها \(items.map(\.total).sum().riyalText)")
+                    Text("\(counted(items.count, one: "مرة", two: "مرتين", few: "مرات"))، مجموعها \(items.map(\.total).sum().riyalText)")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
