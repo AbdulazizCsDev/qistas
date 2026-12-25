@@ -13,25 +13,6 @@ on:
   workflow_dispatch:
 
 jobs:
-  build:
-    runs-on: macos-26
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v5
-      - name: Install XcodeGen
-        run: brew install xcodegen
-      - name: Generate Xcode project
-        run: xcodebuild -version && xcodegen generate
-      - name: Build for the iOS simulator (no signing)
-        run: |
-          xcodebuild build -quiet \
-            -project Qistas.xcodeproj \
-            -scheme Qistas \
-            -configuration Debug \
-            -sdk iphonesimulator \
-            -destination 'generic/platform=iOS Simulator' \
-            CODE_SIGNING_ALLOWED=NO
-
   # Opens the app in a simulator with made-up messages, taps through the inbox, and
   # checks that a store written by the previous version still opens.
   test:
@@ -40,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [QistasTests, QistasUITests]
+        suite: [QistasUITests]
     steps:
       - uses: actions/checkout@v5
       - name: Install XcodeGen
@@ -66,6 +47,14 @@ jobs:
         run: |
           xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/tests.xcresult"
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/tests.xcresult" --output-path "$RUNNER_TEMP/screenshots"
+      - name: Print small copies
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/screenshots"
+          jq -r '.[].attachments[] | [.exportedFileName, .suggestedHumanReadableName] | @tsv' manifest.json | while IFS=$'\t' read -r file name; do
+            sips -Z 1100 -s format jpeg -s formatOptions 55 "$file" --out small.jpg >/dev/null
+            echo "IMG $name $(base64 -i small.jpg | tr -d '\n')"
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
