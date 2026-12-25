@@ -148,6 +148,21 @@ final class TransactionItem {
     var amount: Money { Money(halalas: amountHalalas) }
     var total: Money { Money(halalas: amountHalalas + feeHalalas) }
 
+    /// Whether money came in or went out. An unreadable message only says so once answered.
+    var direction: MoneyDirection {
+        guard kind == .unknown else { return kind.direction }
+        switch bucket {
+        case .income, .reimbursement: return .inflow
+        case .daily, .obligation, .wish, .savings: return .outflow
+        case .transfer, .ignored, .review: return .neutral
+        }
+    }
+
+    /// Who this is from or to, for learning. nil when there is nothing to learn from.
+    var learningKey: LearningKey? {
+        LearningKey(kind: kind, counterparty: counterparty, rawText: rawText)
+    }
+
     var title: String {
         if !counterparty.isEmpty { return counterparty }
         if !category.isEmpty { return category }
@@ -160,14 +175,22 @@ final class MerchantRuleItem {
     var keyword: String = ""
     var category: String = ""
     var bucketRaw: String = Bucket.daily.rawValue
+    /// Empty for answers saved before scopes existed.
+    var scopeRaw: String = ""
 
-    init(keyword: String, category: String, bucket: Bucket) {
-        self.keyword = keyword
-        self.category = category
-        self.bucketRaw = bucket.rawValue
+    init(_ rule: MerchantRule) {
+        self.keyword = rule.keyword
+        self.category = rule.category
+        self.bucketRaw = rule.bucket.rawValue
+        self.scopeRaw = rule.scope.rawValue
     }
 
     var rule: MerchantRule {
-        MerchantRule(keyword: keyword, category: category, bucket: Bucket(rawValue: bucketRaw) ?? .daily)
+        MerchantRule(
+            keyword: keyword,
+            category: category,
+            bucket: Bucket(rawValue: bucketRaw) ?? .daily,
+            scope: RuleScope(rawValue: scopeRaw) ?? .any
+        )
     }
 }

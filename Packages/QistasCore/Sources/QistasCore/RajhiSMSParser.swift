@@ -15,8 +15,11 @@ public struct RajhiSMSParser: Sendable {
     ///   - raw: The SMS body.
     ///   - receivedAt: When the phone received it. Used to settle ambiguous dates
     ///     and as the date when the message has none.
+    ///   - enteredAt: For an old message entered later: when that happened. It only rules out
+    ///     dates in the future, since being close to it says nothing about an old message.
     /// - Returns: nil when the text is not a money message (security notices, OTPs…).
-    public func parse(_ raw: String, receivedAt: Date? = nil) -> BankMessage? {
+    public func parse(_ raw: String, receivedAt: Date? = nil, enteredAt: Date? = nil) -> BankMessage? {
+        guard !MessageText.isSecurityCode(raw) else { return nil }
         let text = TextNormalizer.normalize(raw)
         let lines = text
             .components(separatedBy: "\n")
@@ -26,7 +29,7 @@ public struct RajhiSMSParser: Sendable {
         guard let amount = Self.mainAmount(lines) else { return nil }
 
         var message = BankMessage(kind: kind, amount: amount.magnitude)
-        message.date = date(in: text, kind: kind, receivedAt: receivedAt)
+        message.date = date(in: text, kind: kind, receivedAt: receivedAt, enteredAt: enteredAt)
 
         let (card, cardLabel) = Self.card(lines)
         message.card = card
@@ -175,7 +178,7 @@ public struct RajhiSMSParser: Sendable {
 
     // MARK: - Dates
 
-    func date(in text: String, kind: TransactionKind, receivedAt: Date?) -> Date? {
+    func date(in text: String, kind: TransactionKind, receivedAt: Date?, enteredAt: Date? = nil) -> Date? {
         guard let d = RX.firstMatch(#"(?<![0-9])([0-9]{2})/([0-9]{2})/([0-9]{2})(?![0-9])"#, in: text),
               let a = Int(d[1]), let b = Int(d[2]), let c = Int(d[3]) else {
             return receivedAt
@@ -190,6 +193,9 @@ public struct RajhiSMSParser: Sendable {
         let yearFirst = makeDate(year: 2000 + a, month: b, day: c, hour: hour, minute: minute)
         let candidates = (kind.usesYearFirstDates ? [yearFirst, dayFirst] : [dayFirst, yearFirst]).compactMap { $0 }
         guard let preferred = candidates.first else { return receivedAt }
+        if receivedAt == nil, let enteredAt {
+            return candidates.first { $0 <= enteredAt.addingTimeInterval(24 * 3600) } ?? preferred
+        }
         guard let reference = receivedAt, candidates.count > 1 else { return preferred }
         // When both readings are valid dates, trust the one closest to when the SMS arrived.
         return candidates.min { abs($0.timeIntervalSince(reference)) < abs($1.timeIntervalSince(reference)) } ?? preferred

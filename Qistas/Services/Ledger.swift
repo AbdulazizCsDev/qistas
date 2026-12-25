@@ -12,7 +12,7 @@ enum SharedStore {
     ])
 
     static let container: ModelContainer = {
-        let configuration = ModelConfiguration(schema: schema, cloudKitDatabase: .none)
+        let configuration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: DemoData.isOn, cloudKitDatabase: .none)
         do {
             return try ModelContainer(for: schema, configurations: [configuration])
         } catch {
@@ -75,40 +75,83 @@ enum Ledger {
             .sum()
     }
 
-    /// Parses one bank SMS and stores it. Messages that are not about money (security
-    /// notices) are dropped; money messages the parser cannot read are kept for review.
-    @discardableResult
-    static func ingest(sms: String, receivedAt: Date = Date(), context: ModelContext) -> TransactionItem? {
-        let trimmed = sms.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
+    // MARK: - Messages in
 
-        guard let message = RajhiSMSParser().parse(trimmed, receivedAt: receivedAt) else {
-            let looksLikeMoney = ["SAR", "SR", "مبلغ", "بـ"].contains { trimmed.contains($0) }
-            guard looksLikeMoney else { return nil }
-            let item = TransactionItem(date: receivedAt, amount: .zero, kind: .unknown, bucket: .ignored, category: "رسالة غير مقروءة", counterparty: "")
-            item.rawText = trimmed
-            item.needsReview = true
-            context.insert(item)
-            return item
+    enum Intake {
+        case recorded(TransactionItem)
+        case repeated
+        /// Codes, notices, chats, and wordings the person said are not about their money.
+        /// Nothing of these is stored.
+        case notMoney
+    }
+
+    struct BatchSummary: Equatable {
+        var added = 0
+        var repeated = 0
+        var notMoney = 0
+    }
+
+    /// Records a message that has just arrived.
+    @discardableResult
+    static func ingest(sms: String, receivedAt: Date = Date(), context: ModelContext) -> Intake {
+        let recorded = ((try? context.fetch(FetchDescriptor<TransactionItem>())) ?? []).map { (text: $0.rawText, at: $0.createdAt) }
+        if DuplicateFilter.isRepeat(sms, at: receivedAt, recorded: recorded) { return .repeated }
+        guard let item = record(sms, receivedAt: receivedAt, isOld: false, categorizer: categorizer(in: context), context: context) else {
+            return .notMoney
+        }
+        return .recorded(item)
+    }
+
+    /// Records many older messages, given as one long text or one by one.
+    static func ingestOld(_ texts: [String], context: ModelContext) -> BatchSummary {
+        let existing = (try? context.fetch(FetchDescriptor<TransactionItem>())) ?? []
+        var filter = DuplicateFilter(existing: existing.map(\.rawText))
+        let categorizer = categorizer(in: context)
+        let now = Date()
+        var summary = BatchSummary()
+        for message in texts.flatMap(MessageSplitter.split) {
+            if !filter.isNew(message) {
+                summary.repeated += 1
+            } else if record(message, receivedAt: now, isOld: true, categorizer: categorizer, context: context) != nil {
+                summary.added += 1
+            } else {
+                summary.notMoney += 1
+            }
+        }
+        return summary
+    }
+
+    private static func categorizer(in context: ModelContext) -> Categorizer {
+        Categorizer(userRules: ((try? context.fetch(FetchDescriptor<MerchantRuleItem>())) ?? []).map(\.rule))
+    }
+
+    private static func record(
+        _ sms: String, receivedAt: Date, isOld: Bool, categorizer: Categorizer, context: ModelContext
+    ) -> TransactionItem? {
+        let text = sms.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !MessageText.isSecurityCode(text) else { return nil }
+
+        let parser = RajhiSMSParser()
+        let parsed = isOld ? parser.parse(text, enteredAt: receivedAt) : parser.parse(text, receivedAt: receivedAt)
+        guard let message = parsed else {
+            return recordUnreadable(text, receivedAt: receivedAt, categorizer: categorizer, context: context)
         }
 
-        let rules = (try? context.fetch(FetchDescriptor<MerchantRuleItem>()))?.map(\.rule) ?? []
-        let categorization = Categorizer(userRules: rules).categorize(message)
-
+        let filed = categorizer.categorize(message)
         let item = TransactionItem(
             date: message.date ?? receivedAt,
             amount: message.amount,
             kind: message.kind,
-            bucket: categorization.bucket,
-            category: categorization.category,
+            bucket: filed.bucket,
+            category: filed.category,
             counterparty: message.counterparty ?? ""
         )
         item.feeHalalas = message.fee.halalas
         item.card = message.card ?? ""
         item.fromAccount = message.fromAccount ?? ""
         item.toAccount = message.toAccount ?? ""
-        item.rawText = trimmed
-        item.needsReview = categorization.bucket == .review
+        item.rawText = text
+        item.needsReview = filed.needsAnswer
 
         if message.kind == .ownAccountsTransfer {
             let savings = settings(in: context).savingsAccount
@@ -121,39 +164,161 @@ enum Ledger {
         return item
     }
 
-    /// Money received for someone else (e.g. they send it and you pay their installment).
-    /// Marks it, and any matching payment close to it, as not counting.
-    static func markAsTrust(_ item: TransactionItem, context: ModelContext) {
-        item.bucket = .ignored
-        item.category = "أمانة"
-        item.needsReview = false
+    /// A money message in a layout the parser does not know. It waits for an answer, unless
+    /// the same wording was answered before.
+    private static func recordUnreadable(
+        _ text: String, receivedAt: Date, categorizer: Categorizer, context: ModelContext
+    ) -> TransactionItem? {
+        guard MessageText.looksLikeMoney(text) else { return nil }
+        let amount = MessageText.amount(in: text) ?? .zero
+        let rule = LearningKey(kind: .unknown, counterparty: nil, rawText: text).flatMap(categorizer.learned)
+        if rule?.category == AnswerOption.notMoneyCategory { return nil }
 
-        let window: TimeInterval = 24 * 3600
-        let low = item.date.addingTimeInterval(-window)
-        let high = item.date.addingTimeInterval(window)
-        let candidates = (try? context.fetch(FetchDescriptor<TransactionItem>())) ?? []
-        let match = candidates
-            .filter { $0.persistentModelID != item.persistentModelID }
-            .filter { $0.kind.direction == .outflow && $0.date >= low && $0.date <= high }
-            .filter { abs($0.amountHalalas - item.amountHalalas) <= 100 }
-            .min { abs($0.date.timeIntervalSince(item.date)) < abs($1.date.timeIntervalSince(item.date)) }
-        if let match {
-            match.bucket = .ignored
-            match.category = "أمانة"
-            match.needsReview = false
+        let item = TransactionItem(date: receivedAt, amount: amount, kind: .unknown, bucket: .ignored, category: "رسالة غير مقروءة", counterparty: "")
+        item.rawText = text
+        item.needsReview = true
+        if let rule, amount > .zero {
+            item.bucket = rule.bucket
+            item.category = rule.category
+            item.needsReview = false
+        }
+        context.insert(item)
+        return item
+    }
+
+    // MARK: - Questions and answers
+
+    static func inboxItem(_ item: TransactionItem) -> InboxItem<PersistentIdentifier> {
+        InboxItem(
+            id: item.persistentModelID,
+            key: item.learningKey,
+            category: item.category,
+            bucket: item.bucket,
+            needsAnswer: item.needsReview,
+            hasAmount: item.kind != .unknown || item.amountHalalas > 0
+        )
+    }
+
+    /// Messages waiting for an answer, one group per question, in the order given.
+    static func questions(_ transactions: [TransactionItem]) -> [[TransactionItem]] {
+        let waiting = transactions.filter(\.needsReview)
+        let byID = Dictionary(uniqueKeysWithValues: waiting.map { ($0.persistentModelID, $0) })
+        return InboxLearner.questions(waiting.map(inboxItem)).map { $0.compactMap { byID[$0] } }
+    }
+
+    /// What one tap did, and how to take it back.
+    struct Answered {
+        var name: String
+        var answer: String
+        var count: Int
+        var undo: @MainActor () -> Void
+    }
+
+    /// Files a message as the person said, remembers it when asked to, and files the
+    /// others it speaks for.
+    @discardableResult
+    static func answer(_ item: TransactionItem, with option: AnswerOption, reach: AnswerReach, context: ModelContext) -> Answered {
+        let name = item.counterparty.isEmpty ? "الرسالة" : item.counterparty
+        let all = (try? context.fetch(FetchDescriptor<TransactionItem>())) ?? []
+        let byID = Dictionary(uniqueKeysWithValues: all.map { ($0.persistentModelID, $0) })
+        let outcome = InboxLearner.answer(
+            item.persistentModelID, category: option.category, bucket: option.bucket, reach: reach, items: all.map(inboxItem)
+        )
+        var touched = outcome.changed.compactMap { byID[$0] }
+        if touched.isEmpty { touched = [item] }
+
+        let isTrust = option.bucket == .ignored && option.category == AnswerOption.trustCategory
+        if isTrust, item.direction != .outflow, let payment = payment(for: item, in: all), !touched.contains(payment) {
+            touched.append(payment)
+        }
+
+        let before = touched.map { ($0, $0.category, $0.bucketRaw, $0.needsReview) }
+        for changed in touched {
+            changed.category = option.category
+            changed.bucket = option.bucket
+            changed.needsReview = false
+        }
+
+        var forgotten: [MerchantRule] = []
+        var saved: MerchantRuleItem?
+        if let rule = outcome.learned, let key = item.learningKey {
+            forgotten = forget(key, context: context)
+            let new = MerchantRuleItem(rule)
+            context.insert(new)
+            saved = new
+        }
+
+        return Answered(name: name, answer: option.title, count: outcome.changed.count) {
+            for (changed, category, bucket, needsReview) in before where !changed.isDeleted {
+                changed.category = category
+                changed.bucketRaw = bucket
+                changed.needsReview = needsReview
+            }
+            if let saved { context.delete(saved) }
+            forgotten.forEach { context.insert(MerchantRuleItem($0)) }
         }
     }
 
-    /// Remembers how to categorize this merchant or person from now on.
-    static func remember(_ item: TransactionItem, context: ModelContext) {
-        let keyword = item.counterparty.trimmingCharacters(in: .whitespaces)
-        guard !keyword.isEmpty else { return }
-        let existing = (try? context.fetch(FetchDescriptor<MerchantRuleItem>())) ?? []
-        if let rule = existing.first(where: { $0.keyword.caseInsensitiveCompare(keyword) == .orderedSame }) {
-            rule.category = item.category
-            rule.bucketRaw = item.bucketRaw
-        } else {
-            context.insert(MerchantRuleItem(keyword: keyword, category: item.category, bucket: item.bucket))
+    /// For a message that is not about the person's money: drops it, and drops the next
+    /// ones with the same wording without asking.
+    static func dropAsNotMoney(_ item: TransactionItem, context: ModelContext) -> Answered {
+        let copy = (text: item.rawText, date: item.date, amount: item.amountHalalas, category: item.category)
+        var saved: MerchantRuleItem?
+        if let key = item.learningKey, key.scope == .text {
+            forget(key, context: context)
+            let new = MerchantRuleItem(MerchantRule(keyword: key.name, category: AnswerOption.notMoneyCategory, bucket: .ignored, scope: .text))
+            context.insert(new)
+            saved = new
         }
+        context.delete(item)
+        return Answered(name: "الرسالة", answer: AnswerOption.notMoneyCategory, count: 1) {
+            if let saved { context.delete(saved) }
+            let restored = TransactionItem(date: copy.date, amount: Money(halalas: copy.amount), kind: .unknown, bucket: .ignored, category: copy.category, counterparty: "")
+            restored.rawText = copy.text
+            restored.needsReview = true
+            context.insert(restored)
+        }
+    }
+
+    /// Deletes every saved answer that speaks for this shop or person, and returns them.
+    @discardableResult
+    private static func forget(_ key: LearningKey, context: ModelContext) -> [MerchantRule] {
+        let old = ((try? context.fetch(FetchDescriptor<MerchantRuleItem>())) ?? []).filter { $0.rule.matches(key) }
+        let rules = old.map(\.rule)
+        old.forEach { context.delete($0) }
+        return rules
+    }
+
+    /// Money received for someone else (e.g. they send it and you pay their installment):
+    /// the payment that went out close to it, for about the same amount.
+    private static func payment(for item: TransactionItem, in all: [TransactionItem]) -> TransactionItem? {
+        let window: TimeInterval = 24 * 3600
+        return all
+            .filter { $0.persistentModelID != item.persistentModelID && $0.kind.direction == .outflow }
+            .filter { abs($0.date.timeIntervalSince(item.date)) <= window && abs($0.amountHalalas - item.amountHalalas) <= 100 }
+            .min { abs($0.date.timeIntervalSince(item.date)) < abs($1.date.timeIntervalSince(item.date)) }
+    }
+
+    /// What this person's last answered transfer was, to offer it first.
+    static func lastAnswer(for item: TransactionItem, in transactions: [TransactionItem]) -> AnswerOption? {
+        guard let key = item.learningKey, key.isPerson else { return nil }
+        guard let last = transactions.first(where: {
+            !$0.needsReview && $0.persistentModelID != item.persistentModelID && $0.learningKey == key
+        }) else { return nil }
+        let title = AnswerOption.title(category: last.category, bucket: last.bucket, kind: last.kind)
+        return AnswerOption(title, category: last.category, last.bucket)
+    }
+
+    /// Earlier versions filed purchases from unknown shops as "أخرى" without asking.
+    /// Puts those in the inbox once, so the person can say what they were.
+    static func askAboutOldGuesses(context: ModelContext, defaults: UserDefaults = .standard) {
+        let flag = "askedAboutOldGuesses"
+        guard !defaults.bool(forKey: flag) else { return }
+        let categorizer = categorizer(in: context)
+        for item in (try? context.fetch(FetchDescriptor<TransactionItem>())) ?? []
+        where (item.kind == .purchase || item.kind == .onlinePurchase) && item.bucket == .daily && item.category == "أخرى" {
+            if let key = item.learningKey, categorizer.learned(key) == nil { item.needsReview = true }
+        }
+        defaults.set(true, forKey: flag)
     }
 }

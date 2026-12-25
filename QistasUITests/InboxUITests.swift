@@ -1,0 +1,67 @@
+import XCTest
+
+/// Taps through the inbox with made-up messages, and keeps a picture of each step.
+final class InboxUITests: XCTestCase {
+    override func setUp() { continueAfterFailure = false }
+
+    private func launch(_ mode: String) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = [mode]
+        app.launch()
+        return app
+    }
+
+    private func picture(_ name: String) {
+        // Let sheets and rows finish moving.
+        Thread.sleep(forTimeInterval: 1)
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    func testAnsweringTeachesTheApp() {
+        let app = launch("-demo")
+        XCTAssertTrue(app.staticTexts["question"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["NOOR STORE"].firstMatch.exists)
+        picture("1-question")
+
+        app.buttons["بقالة"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["confirmation"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["confirmation"].label.contains("2"), "the two earlier ones were filed too")
+        picture("2-answered")
+
+        // Next question: the transfer, then the unreadable one.
+        XCTAssertTrue(app.buttons["رجّع لي حصته"].waitForExistence(timeout: 5))
+        picture("3-transfer")
+        app.buttons["رجّع لي حصته"].tap()
+
+        XCTAssertTrue(app.buttons["ملابس"].waitForExistence(timeout: 5))
+        picture("4-unreadable")
+        app.buttons["ملابس"].tap()
+
+        XCTAssertTrue(app.staticTexts["question"].waitForNonExistence(timeout: 5))
+        picture("5-sorted")
+        app.buttons["وين راحت"].tap()
+        picture("6-by-category")
+        app.buttons["بالوقت"].tap()
+
+        // Correcting one later.
+        app.staticTexts["NOOR STORE"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["غيّر الجواب"].waitForExistence(timeout: 5))
+        picture("7-correct")
+    }
+
+    func testEmptyInboxShowsHowToStart() {
+        let app = launch("-demoEmpty")
+        XCTAssertTrue(app.buttons["خلّها تدخل لحالها"].waitForExistence(timeout: 20))
+        picture("8-empty")
+        app.buttons["خلّها تدخل لحالها"].tap()
+        XCTAssertTrue(app.buttons["إغلاق"].waitForExistence(timeout: 5))
+        picture("9-setup")
+        app.buttons["إغلاق"].tap()
+        app.buttons["الصق رسايل عندك"].tap()
+        XCTAssertTrue(app.textViews["pasteField"].waitForExistence(timeout: 5))
+        picture("10-paste")
+    }
+}

@@ -31,21 +31,58 @@ public struct MerchantRule: Equatable, Codable, Sendable {
     public var keyword: String
     public var category: String
     public var bucket: Bucket
+    public var scope: RuleScope
 
-    public init(keyword: String, category: String, bucket: Bucket) {
+    public init(keyword: String, category: String, bucket: Bucket, scope: RuleScope = .any) {
         self.keyword = keyword
         self.category = category
         self.bucket = bucket
+        self.scope = scope
     }
+
+    /// Whether this saved answer speaks for a message.
+    public func matches(_ key: LearningKey) -> Bool {
+        if scope == .any {
+            // Saved before answers knew their direction, so at least never file
+            // incoming money as spending or the other way around.
+            guard key.scope != .text, bucket.fits(key.scope == .incoming ? .inflow : .outflow) else { return false }
+        } else if scope != key.scope {
+            return false
+        }
+        return key.matches(savedName: savedName)
+    }
+
+    func isExact(for key: LearningKey) -> Bool { matches(key) && savedName == key.name }
+
+    private var savedName: String { scope == .text ? keyword : LearningKey.normalize(keyword) }
 }
 
 public struct Categorization: Equatable, Sendable {
+    public enum Source: Sendable {
+        case learned   // the person said so
+        case builtIn   // a well-known name
+        case fixed     // the message itself says what it is (salary, fee…)
+        case unknown   // nobody knows yet: ask
+    }
+
     public var category: String
     public var bucket: Bucket
+    public var source: Source
+
+    public init(category: String, bucket: Bucket, source: Source) {
+        self.category = category
+        self.bucket = bucket
+        self.source = source
+    }
+
+    public var needsAnswer: Bool { source == .unknown }
 }
 
-/// Picks a category for a transaction. Rules the person saved win over built-in ones.
-/// Bank merchant names are cut at ~10 characters, so matching is "contains", case-insensitive.
+/// Picks a category for a transaction. What the person said wins over built-in names.
+///
+/// Built-in keywords are matched with "contains", since they were picked by hand to be safe.
+/// Names the person answered about are matched whole (see `LearningKey`), so a short one
+/// never catches an unrelated shop.
 public struct Categorizer: Sendable {
     public var userRules: [MerchantRule]
 
@@ -93,34 +130,37 @@ public struct Categorizer: Sendable {
     public func categorize(_ message: BankMessage) -> Categorization {
         switch message.kind {
         case .salary:
-            return Categorization(category: "راتب", bucket: .income)
+            return Categorization(category: "راتب", bucket: .income, source: .fixed)
         case .ownAccountsTransfer:
-            return Categorization(category: "تحويل بين حساباتك", bucket: .transfer)
+            return Categorization(category: "تحويل بين حساباتك", bucket: .transfer, source: .fixed)
         case .declined:
-            return Categorization(category: "عملية مرفوضة", bucket: .ignored)
-        case .unknown:
-            return Categorization(category: "رسالة غير مقروءة", bucket: .ignored)
-        case .incomingTransfer:
-            if let rule = match(message.counterparty) { return Categorization(category: rule.category, bucket: rule.bucket) }
-            return Categorization(category: "حوالة واردة", bucket: .review)
-        case .outgoingTransfer:
-            if let rule = match(message.counterparty) { return Categorization(category: rule.category, bucket: rule.bucket) }
-            return Categorization(category: "حوالة صادرة", bucket: .review)
+            return Categorization(category: "عملية مرفوضة", bucket: .ignored, source: .fixed)
         case .fee:
-            return Categorization(category: "رسوم بنكية", bucket: .obligation)
+            return Categorization(category: "رسوم بنكية", bucket: .obligation, source: .fixed)
+        case .unknown:
+            return Categorization(category: "رسالة غير مقروءة", bucket: .ignored, source: .unknown)
+        case .incomingTransfer:
+            return known(message) ?? Categorization(category: "حوالة واردة", bucket: .review, source: .unknown)
+        case .outgoingTransfer:
+            return known(message) ?? Categorization(category: "حوالة صادرة", bucket: .review, source: .unknown)
         case .purchase, .onlinePurchase, .manual:
-            if let rule = match(message.counterparty) { return Categorization(category: rule.category, bucket: rule.bucket) }
-            return Categorization(category: "أخرى", bucket: .daily)
+            // Counted as daily spending while it waits for an answer, so "how much can I
+            // spend" is never too high because of an unanswered message.
+            return known(message) ?? Categorization(category: "أخرى", bucket: .daily, source: .unknown)
         }
     }
 
-    public func match(_ name: String?) -> MerchantRule? {
-        guard let name, !name.isEmpty else { return nil }
-        let upper = name.uppercased()
-        let contains: (MerchantRule) -> Bool = { rule in
-            let key = rule.keyword.uppercased().trimmingCharacters(in: .whitespaces)
-            return !key.isEmpty && upper.contains(key)
+    /// What the person said about this shop, person or wording.
+    public func learned(_ key: LearningKey) -> MerchantRule? {
+        userRules.first { $0.isExact(for: key) } ?? userRules.first { $0.matches(key) }
+    }
+
+    private func known(_ message: BankMessage) -> Categorization? {
+        if let key = LearningKey(kind: message.kind, counterparty: message.counterparty), let rule = learned(key) {
+            return Categorization(category: rule.category, bucket: rule.bucket, source: .learned)
         }
-        return userRules.first(where: contains) ?? Self.builtInRules.first(where: contains)
+        guard message.kind != .incomingTransfer, let name = message.counterparty?.uppercased(),
+              let rule = Self.builtInRules.first(where: { name.contains($0.keyword) }) else { return nil }
+        return Categorization(category: rule.category, bucket: rule.bucket, source: .builtIn)
     }
 }

@@ -3,6 +3,7 @@ import SwiftData
 import QistasCore
 
 struct DashboardView: View {
+    var openInbox: () -> Void = {}
     @Environment(\.modelContext) private var context
     @Query private var settingsList: [PlanSettings]
     @Query(sort: \ObligationItem.createdAt) private var obligations: [ObligationItem]
@@ -35,14 +36,24 @@ struct DashboardView: View {
         let plan = Ledger.plan(settings: settings, obligations: obligations)
         let activity = Ledger.activity(transactions: transactions, cycle: cycle)
         let snapshot = BudgetEngine.snapshot(plan: plan, activity: activity, cycle: cycle, today: now)
-        let pending = transactions.filter { $0.needsReview && cycle.contains($0.date) }
+        let waiting = Ledger.questions(transactions).count
         let withdrawn = Ledger.savingsWithdrawn(transactions: transactions, cycle: cycle, settings: settings)
 
         VStack(spacing: 14) {
             headline(snapshot: snapshot)
 
-            ForEach(pending) { item in
-                ReviewCard(item: item)
+            if waiting > 0 {
+                Button(action: openInbox) {
+                    HStack {
+                        Label(waiting == 1 ? "رسالة تنتظر جوابك" : "رسايل تنتظر جوابك: \(waiting)", systemImage: "questionmark.bubble")
+                        Spacer()
+                        Image(systemName: "chevron.forward").font(.caption)
+                    }
+                    .font(.subheadline)
+                    .padding(12)
+                    .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
+                }
+                .buttonStyle(.plain)
             }
 
             monthCard(snapshot: snapshot, plan: plan, activity: activity, withdrawn: withdrawn)
@@ -174,76 +185,5 @@ struct DashboardView: View {
         case 2: return "يجهز بعد شهرين"
         default: return "يجهز بعد \(months) شهور"
         }
-    }
-}
-
-/// Asks what an incoming or outgoing transfer was, then remembers the answer.
-struct ReviewCard: View {
-    @Environment(\.modelContext) private var context
-    let item: TransactionItem
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(question)
-                .font(.subheadline)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack {
-                    ForEach(options) { option in
-                        Button(option.title) { option.action() }
-                            .buttonStyle(.bordered)
-                            .font(.caption)
-                    }
-                }
-            }
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
-    }
-
-    private var question: String {
-        switch item.kind {
-        case .incomingTransfer:
-            return item.counterparty.isEmpty
-                ? "وصلك \(item.amount.riyalText). وش هي؟"
-                : "وصلك \(item.amount.riyalText) من \(item.counterparty). وش هي؟"
-        case .outgoingTransfer:
-            return item.counterparty.isEmpty
-                ? "حوّلت \(item.total.riyalText). وش هي؟"
-                : "حوّلت \(item.total.riyalText) لـ\(item.counterparty). وش هي؟"
-        default: return "\(item.kind.arabicName): \(item.rawText.prefix(60))"
-        }
-    }
-
-    struct Option: Identifiable {
-        let title: String
-        let action: () -> Void
-        var id: String { title }
-    }
-
-    private var options: [Option] {
-        switch item.kind {
-        case .incomingTransfer:
-            return [
-                Option(title: "قسمة فاتورة") { set(.reimbursement, "قسمة فاتورة") },
-                Option(title: "أمانة أسدد عنها") { Ledger.markAsTrust(item, context: context) },
-                Option(title: "دخل") { set(.income, "دخل إضافي") },
-            ]
-        case .outgoingTransfer:
-            return [
-                Option(title: "مصروف") { set(.daily, "حوالات") },
-                Option(title: "التزام") { set(.obligation, "حوالات ثابتة") },
-                Option(title: "رغبة") { set(.wish, "رغبات") },
-                Option(title: "أمانة") { set(.ignored, "أمانة") },
-            ]
-        default:
-            return [Option(title: "تجاهل") { set(.ignored, item.category) }]
-        }
-    }
-
-    private func set(_ bucket: Bucket, _ category: String) {
-        item.bucket = bucket
-        item.category = category
-        item.needsReview = false
     }
 }

@@ -49,17 +49,17 @@ final class CategorizerTests: XCTestCase {
 
     func testBuiltInRules() {
         let c = Categorizer()
-        XCTAssertEqual(c.categorize(message(.onlinePurchase, "Tamara")), Categorization(category: "أقساط", bucket: .obligation))
+        XCTAssertEqual(c.categorize(message(.onlinePurchase, "Tamara")), Categorization(category: "أقساط", bucket: .obligation, source: .builtIn))
         XCTAssertEqual(c.categorize(message(.onlinePurchase, "TABBY")).bucket, .obligation)
         XCTAssertEqual(c.categorize(message(.purchase, "PETROLY")).category, "بنزين")
         XCTAssertEqual(c.categorize(message(.purchase, "MUGHASIL M")).category, "غسيل سيارة")
-        XCTAssertEqual(c.categorize(message(.purchase, "THE COFFE")), Categorization(category: "قهوة", bucket: .daily))
+        XCTAssertEqual(c.categorize(message(.purchase, "THE COFFE")), Categorization(category: "قهوة", bucket: .daily, source: .builtIn))
         XCTAssertEqual(c.categorize(message(.onlinePurchase, "barq")).category, "شحن برق")
     }
 
     func testDefaults() {
         let c = Categorizer()
-        XCTAssertEqual(c.categorize(message(.purchase, "UNKNOWN SHOP")), Categorization(category: "أخرى", bucket: .daily))
+        XCTAssertEqual(c.categorize(message(.purchase, "UNKNOWN SHOP")), Categorization(category: "أخرى", bucket: .daily, source: .unknown))
         XCTAssertEqual(c.categorize(message(.incomingTransfer, "فلان")).bucket, .review)
         XCTAssertEqual(c.categorize(message(.outgoingTransfer, "فلان")).bucket, .review)
         XCTAssertEqual(c.categorize(message(.ownAccountsTransfer, nil)).bucket, .transfer)
@@ -69,7 +69,7 @@ final class CategorizerTests: XCTestCase {
 
     func testUserRuleWinsOverBuiltIn() {
         let c = Categorizer(userRules: [MerchantRule(keyword: "the coffe", category: "طلعات", bucket: .wish)])
-        XCTAssertEqual(c.categorize(message(.purchase, "THE COFFE")), Categorization(category: "طلعات", bucket: .wish))
+        XCTAssertEqual(c.categorize(message(.purchase, "THE COFFE")), Categorization(category: "طلعات", bucket: .wish, source: .learned))
     }
 
     func testUserRuleForAPerson() {

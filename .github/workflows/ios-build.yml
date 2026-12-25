@@ -6,6 +6,8 @@ on:
     paths:
       - "Qistas/**"
       - "Packages/**"
+      - "QistasTests/**"
+      - "QistasUITests/**"
       - "project.yml"
       - ".github/workflows/ios-build.yml"
   workflow_dispatch:
@@ -29,3 +31,39 @@ jobs:
             -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' \
             CODE_SIGNING_ALLOWED=NO
+
+  # Opens the app in a simulator with made-up messages, taps through the inbox, and
+  # checks that a store written by the previous version still opens.
+  test:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        run: xcodegen generate
+      - name: Pick a simulator
+        run: |
+          id=$(xcrun simctl list devices available -j \
+            | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))] | last | .udid')
+          echo "SIMULATOR=$id" >> "$GITHUB_ENV"
+      - name: Test
+        run: |
+          xcodebuild test -quiet \
+            -project Qistas.xcodeproj \
+            -scheme Qistas \
+            -destination "id=$SIMULATOR" \
+            -resultBundlePath "$RUNNER_TEMP/tests.xcresult" \
+            CODE_SIGNING_ALLOWED=NO
+      - name: Summary and screenshots
+        if: always()
+        run: |
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/tests.xcresult"
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/tests.xcresult" --output-path "$RUNNER_TEMP/screenshots"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: ${{ runner.temp }}/screenshots
+          retention-days: 7

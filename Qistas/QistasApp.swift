@@ -18,14 +18,28 @@ struct QistasApp: App {
 }
 
 struct RootView: View {
+    private enum Tab { case inbox, month, plan }
+
+    @Environment(\.modelContext) private var context
+    @Query(filter: #Predicate<TransactionItem> { $0.needsReview }) private var waiting: [TransactionItem]
+    @State private var tab: Tab = .inbox
+
     var body: some View {
-        TabView {
-            DashboardView()
+        TabView(selection: $tab) {
+            InboxView()
+                .tabItem { Label("الرسايل", systemImage: "tray.full") }
+                .badge(Ledger.questions(waiting).count)
+                .tag(Tab.inbox)
+            DashboardView(openInbox: { tab = .inbox })
                 .tabItem { Label("الرئيسية", systemImage: "house") }
-            TransactionsView()
-                .tabItem { Label("العمليات", systemImage: "list.bullet.rectangle") }
+                .tag(Tab.month)
             PlanView()
                 .tabItem { Label("الخطة", systemImage: "slider.horizontal.3") }
+                .tag(Tab.plan)
+        }
+        .task {
+            DemoData.fill(context)
+            Ledger.askAboutOldGuesses(context: context)
         }
     }
 }
