@@ -24,6 +24,8 @@ struct LogBankMessageIntent: AppIntent {
             text = "وصلت رسالة ما عرفتها. افتح قسطاس وقل لي وش هي"
         case .recorded(let item) where item.needsReview:
             text = "\(item.title) \(item.total.formatted) ر.س. افتح قسطاس وقل لي وش هذي"
+        case .recorded(let item) where item.kind == .salary:
+            text = "وصل راتبك \(item.total.formatted) ر.س"
         case .recorded(let item):
             text = "تم: \(item.title) \(item.total.formatted) ر.س (\(item.category))"
         case .repeated:

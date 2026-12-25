@@ -89,7 +89,9 @@ public struct RajhiSMSParser: Sendable {
     static func detectKind(_ text: String) -> TransactionKind? {
         if text.contains("رفض") { return .declined }
         if text.contains("بين حساباتك") { return .ownAccountsTransfer }
-        if text.contains("راتب") { return .salary }
+        // "راتب" alone is not enough: it can be in a chat, or be someone else's salary that you sent.
+        if text.contains("راتب"), !text.contains("صادر"),
+           ["حوالة", "حواله", "وارد", "ايداع", "إيداع"].contains(where: text.contains) { return .salary }
         if text.contains("حوالة") || text.contains("حواله") {
             if text.contains("واردة") || text.contains("وارده") { return .incomingTransfer }
             if text.contains("صادرة") || text.contains("صادره") { return .outgoingTransfer }

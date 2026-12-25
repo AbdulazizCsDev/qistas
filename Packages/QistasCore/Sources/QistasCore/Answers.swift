@@ -23,6 +23,8 @@ public struct AnswerOption: Hashable, Identifiable, Sendable {
     /// For a message that is not about the person's money at all. It is dropped, not filed.
     public static let notMoneyCategory = "مو عملية"
 
+    public static let salaryCategory = "راتب"
+
     static let shop: [AnswerOption] = [
         AnswerOption("قهوة", .daily, symbol: "cup.and.saucer"),
         AnswerOption("مطعم", category: "مطاعم", .daily, symbol: "fork.knife"),
@@ -40,6 +42,7 @@ public struct AnswerOption: Hashable, Identifiable, Sendable {
     static let moneyIn: [AnswerOption] = [
         AnswerOption("رجّع لي حصته", category: "قسمة فاتورة", .reimbursement, symbol: "arrow.uturn.backward"),
         AnswerOption("فلوس لي", category: "دخل إضافي", .income, symbol: "banknote"),
+        AnswerOption("راتبي", category: salaryCategory, .income, symbol: "calendar.badge.checkmark"),
         AnswerOption("هدية", category: "هدايا", .income, symbol: "gift"),
         AnswerOption("أمانة أسدد عنها", category: trustCategory, .ignored, symbol: "hand.raised"),
         AnswerOption("رجّع سلفة", category: "سلفة", .ignored, symbol: "person.2"),

@@ -193,7 +193,7 @@ struct InboxView: View {
 
     /// This salary month's spending, biggest first, in the words the person chose.
     private var byCategory: some View {
-        let cycle = PayCycle.containing(Date(), payday: settingsList.first?.payday ?? 25)
+        let cycle = Ledger.salaries(transactions, settings: settingsList.first).cycle(containing: Date())
         let groups = CategoryTotal.make(from: sorted.filter { cycle.contains($0.date) })
         return Section("من الراتب الأخير") {
             if groups.isEmpty {
@@ -260,7 +260,10 @@ extension Ledger.BatchSummary {
         var parts = [added == 0 ? "ما فيه جديد" : "دخلت \(added)"]
         if repeated > 0 { parts.append("\(repeated) مسجلة من قبل") }
         if notMoney > 0 { parts.append("\(notMoney) مو عمليات وما حفظتها") }
-        return parts.joined(separator: "، ") + "."
+        let counts = parts.joined(separator: "، ") + "."
+        guard let salaryDate else { return counts }
+        let day = salaryDate.formatted(Date.FormatStyle(locale: Locale(identifier: "ar_SA@numbers=latn;calendar=gregorian"), calendar: .riyadh, timeZone: Calendar.riyadh.timeZone).day().month(.wide))
+        return counts + " وشهرك صار يبدأ من راتبك يوم \(day)."
     }
 }
 

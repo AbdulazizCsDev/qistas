@@ -44,7 +44,11 @@ enum Ledger {
         )
     }
 
-    static func activity(transactions: [TransactionItem], cycle: PayCycle) -> CycleActivity {
+    static func salaries(_ transactions: [TransactionItem], settings: PlanSettings?) -> SalaryCalendar {
+        SalaryCalendar(payday: settings?.payday ?? 25, payments: transactions.compactMap(\.salaryPayment))
+    }
+
+    static func activity(transactions: [TransactionItem], cycle: PayCycle, salaries: SalaryCalendar) -> CycleActivity {
         var activity = CycleActivity()
         for transaction in transactions where cycle.contains(transaction.date) {
             let total = transaction.total
@@ -58,7 +62,9 @@ enum Ledger {
             case .reimbursement:
                 activity.dailySpent -= total
             case .income:
-                if transaction.kind != .salary { activity.extraIncome += transaction.amount }
+                // The salary itself is in the plan. A bonus worded as one is extra.
+                if let payment = transaction.salaryPayment, salaries.isSalary(payment) { continue }
+                activity.extraIncome += transaction.amount
             case .savings, .transfer, .review, .ignored:
                 break
             }
@@ -89,6 +95,22 @@ enum Ledger {
         var added = 0
         var repeated = 0
         var notMoney = 0
+        /// Set when one of them began the current month.
+        var salaryDate: Date?
+    }
+
+    /// Makes the plan follow the newest salary, when it is one of these messages. An older
+    /// salary, a bonus, or an amount typed since then changes nothing.
+    /// - Returns: The salary that the plan now follows, if it changed.
+    @discardableResult
+    static func followSalary(in added: [TransactionItem], context: ModelContext) -> SalaryPayment? {
+        let new = added.compactMap(\.salaryPayment)
+        guard !new.isEmpty else { return nil }
+        let settings = settings(in: context)
+        let all = (try? context.fetch(FetchDescriptor<TransactionItem>())) ?? []
+        guard let latest = salaries(all, settings: settings).latest, new.contains(latest) else { return nil }
+        settings.salaryHalalas = latest.amount.halalas
+        return latest
     }
 
     /// Records a message that has just arrived.
@@ -99,6 +121,7 @@ enum Ledger {
         guard let item = record(sms, receivedAt: receivedAt, isOld: false, categorizer: categorizer(in: context), context: context) else {
             return .notMoney
         }
+        followSalary(in: [item], context: context)
         return .recorded(item)
     }
 
@@ -109,15 +132,18 @@ enum Ledger {
         let categorizer = categorizer(in: context)
         let now = Date()
         var summary = BatchSummary()
+        var added: [TransactionItem] = []
         for message in texts.flatMap(MessageSplitter.split) {
             if !filter.isNew(message) {
                 summary.repeated += 1
-            } else if record(message, receivedAt: now, isOld: true, categorizer: categorizer, context: context) != nil {
+            } else if let item = record(message, receivedAt: now, isOld: true, categorizer: categorizer, context: context) {
+                added.append(item)
                 summary.added += 1
             } else {
                 summary.notMoney += 1
             }
         }
+        summary.salaryDate = followSalary(in: added, context: context)?.date
         return summary
     }
 
@@ -238,6 +264,9 @@ enum Ledger {
             changed.bucket = option.bucket
             changed.needsReview = false
         }
+        let settings = settings(in: context)
+        let salaryBefore = settings.salaryHalalas
+        followSalary(in: touched, context: context)
 
         var forgotten: [MerchantRule] = []
         var saved: MerchantRuleItem?
@@ -254,6 +283,7 @@ enum Ledger {
                 changed.bucketRaw = bucket
                 changed.needsReview = needsReview
             }
+            settings.salaryHalalas = salaryBefore
             if let saved { context.delete(saved) }
             forgotten.forEach { context.insert(MerchantRuleItem($0)) }
         }

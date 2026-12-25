@@ -73,8 +73,8 @@ final class LedgerTests: XCTestCase {
         Ledger.ingest(sms: sms("65"), context: context)
         Ledger.answer(all()[0], with: option("ملابس"), reach: .everyTime, context: context)
         Ledger.ingest(sms: sms("70"), context: context)
-        let cycle = PayCycle.containing(Date(), payday: 25)
-        let activity = Ledger.activity(transactions: all(), cycle: cycle)
+        let salaries = Ledger.salaries(all(), settings: nil)
+        let activity = Ledger.activity(transactions: all(), cycle: salaries.cycle(containing: Date()), salaries: salaries)
         XCTAssertEqual(activity.wishSpent, Money(riyals: 135))
         XCTAssertEqual(Ledger.questions(all()).count, 0)
     }
@@ -97,5 +97,59 @@ final class LedgerTests: XCTestCase {
         let transfer = all().first { $0.kind == .incomingTransfer }!
         Ledger.answer(transfer, with: option("أمانة أسدد عنها", .incomingTransfer), reach: .justThis, context: context)
         XCTAssertEqual(Set(all().map(\.bucket)), [.ignored])
+    }
+
+    // MARK: - The month follows the salary message
+
+    private func date(_ y: Int, _ m: Int, _ d: Int, _ h: Int = 12) -> Date {
+        Calendar.riyadh.date(from: DateComponents(year: y, month: m, day: d, hour: h))!
+    }
+
+    private func salary(_ amount: String, _ stamp: String) -> String { "حوالة واردة راتب\nمبلغ:SAR \(amount)\nالى:1111\n\(stamp)" }
+
+    private func month(on date: Date) -> (cycle: PayCycle, activity: CycleActivity) {
+        let salaries = Ledger.salaries(all(), settings: Ledger.settings(in: context))
+        let cycle = salaries.cycle(containing: date)
+        return (cycle, Ledger.activity(transactions: all(), cycle: cycle, salaries: salaries))
+    }
+
+    /// His case: the salary came a day early, and spending from that day is pasted first.
+    func testSalaryPastedAfterTheSpendingMovesTheMonth() {
+        for payday in [24, 25] {
+            for item in all() { context.delete(item) }
+            Ledger.settings(in: context).payday = payday
+            Ledger.settings(in: context).salaryHalalas = 0
+
+            let spending = Ledger.ingestOld([shop("NOOR STORE", "40", "24/12/26 20:00") + "\n" + shop("OTHER SHOP", "60", "25/12/26 09:00")], context: context)
+            XCTAssertNil(spending.salaryDate)
+            let paid = Ledger.ingestOld([salary("5000.50", "24/12/26 01:05")], context: context)
+            XCTAssertNotNil(paid.salaryDate)
+
+            let month = month(on: date(2026, 12, 25))
+            XCTAssertEqual(month.cycle.start, date(2026, 12, 24, 0))
+            XCTAssertEqual(month.activity.dailySpent, Money(riyals: 100))
+            XCTAssertEqual(month.activity.extraIncome, .zero, "the salary is not counted on top of the plan")
+            XCTAssertEqual(Ledger.settings(in: context).salaryHalalas, 500_050)
+        }
+    }
+
+    func testOlderSalaryAndBonusLeaveThePlanAlone() {
+        Ledger.ingest(sms: salary("5000", "24/12/26 01:05"), receivedAt: date(2026, 12, 24), context: context)
+        XCTAssertNil(Ledger.ingestOld([salary("4000", "25/11/26 01:05")], context: context).salaryDate)
+        Ledger.ingest(sms: salary("2000", "28/12/26 01:05"), receivedAt: date(2026, 12, 28), context: context)
+        XCTAssertEqual(Ledger.settings(in: context).salaryHalalas, 500_000)
+        let month = month(on: date(2026, 12, 29))
+        XCTAssertEqual(month.cycle.start, date(2026, 12, 24, 0))
+        XCTAssertEqual(month.activity.extraIncome, Money(riyals: 2000))
+    }
+
+    func testTransferAnsweredAsSalaryAndUndone() {
+        Ledger.settings(in: context).salaryHalalas = 100
+        Ledger.ingest(sms: "حوالة محلية واردة بـSR 5000\nلـ1111\nمن6666;شركة تجريبية\n26/12/24 10:00", receivedAt: date(2026, 12, 24), context: context)
+        let answered = Ledger.answer(all()[0], with: option("راتبي", .incomingTransfer), reach: .everyTime, context: context)
+        XCTAssertEqual(Ledger.settings(in: context).salaryHalalas, 500_000)
+        XCTAssertEqual(month(on: date(2026, 12, 24)).activity.extraIncome, .zero)
+        answered.undo()
+        XCTAssertEqual(Ledger.settings(in: context).salaryHalalas, 100)
     }
 }

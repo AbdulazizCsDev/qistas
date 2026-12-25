@@ -141,11 +141,15 @@ struct SalarySection: View {
     @Bindable var settings: PlanSettings
 
     var body: some View {
-        Section("1. الراتب") {
+        Section {
             RiyalField(title: "الراتب", halalas: $settings.salaryHalalas)
-            Picker("ينزل يوم", selection: $settings.payday) {
+            Picker("ينزل عادة يوم", selection: $settings.payday) {
                 ForEach(1...31, id: \.self) { Text("\($0)").tag($0) }
             }
+        } header: {
+            Text("1. الراتب")
+        } footer: {
+            Text("إذا وصلت رسالة الراتب، المبلغ وبداية الشهر يتبعونها لحالهم، حتى لو نزل بدري أو تأخر.")
         }
     }
 }

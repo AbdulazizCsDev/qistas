@@ -32,9 +32,10 @@ struct DashboardView: View {
     @ViewBuilder
     private func content(_ settings: PlanSettings) -> some View {
         let now = Date()
-        let cycle = PayCycle.containing(now, payday: settings.payday)
+        let salaries = Ledger.salaries(transactions, settings: settings)
+        let cycle = salaries.cycle(containing: now)
         let plan = Ledger.plan(settings: settings, obligations: obligations)
-        let activity = Ledger.activity(transactions: transactions, cycle: cycle)
+        let activity = Ledger.activity(transactions: transactions, cycle: cycle, salaries: salaries)
         let snapshot = BudgetEngine.snapshot(plan: plan, activity: activity, cycle: cycle, today: now)
         let waiting = Ledger.questions(transactions).count
         let withdrawn = Ledger.savingsWithdrawn(transactions: transactions, cycle: cycle, settings: settings)

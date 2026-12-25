@@ -158,6 +158,12 @@ final class TransactionItem {
         }
     }
 
+    /// A salary, whether the message said so or the person did.
+    var salaryPayment: SalaryPayment? {
+        guard !needsReview, kind == .salary || (bucket == .income && category == AnswerOption.salaryCategory) else { return nil }
+        return SalaryPayment(date: date, amount: amount)
+    }
+
     /// Who this is from or to, for learning. nil when there is nothing to learn from.
     var learningKey: LearningKey? {
         LearningKey(kind: kind, counterparty: counterparty, rawText: rawText)

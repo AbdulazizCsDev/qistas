@@ -130,7 +130,7 @@ public struct Categorizer: Sendable {
     public func categorize(_ message: BankMessage) -> Categorization {
         switch message.kind {
         case .salary:
-            return Categorization(category: "راتب", bucket: .income, source: .fixed)
+            return Categorization(category: AnswerOption.salaryCategory, bucket: .income, source: .fixed)
         case .ownAccountsTransfer:
             return Categorization(category: "تحويل بين حساباتك", bucket: .transfer, source: .fixed)
         case .declined:
