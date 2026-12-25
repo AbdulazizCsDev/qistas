@@ -27,6 +27,8 @@ enum DemoData {
         func shop(_ name: String, _ amount: String, _ hoursAgo: Int) -> String {
             "شراء PoS\nعبر:1234;مدى-ابل باي\nبـSAR \(amount)\nلـ\(name)\n\(stamp(hoursAgo))"
         }
+        // So the salary below is on time whatever day this runs.
+        Ledger.settings(in: context).payday = calendar.component(.day, from: Date().addingTimeInterval(-3600 * 8))
         let messages = [
             "حوالة واردة راتب\nمبلغ:SAR 5000\nالى:1111\n\(stamp(8))",
             shop("NOOR STORE", "42.50", 1),
