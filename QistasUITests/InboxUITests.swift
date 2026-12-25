@@ -50,18 +50,24 @@ final class InboxUITests: XCTestCase {
         app.staticTexts["NOOR STORE"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["غيّر الجواب"].waitForExistence(timeout: 5))
         picture("7-correct")
+        app.buttons["إغلاق"].tap()
+
+        // The salary message alone is enough for the month to show.
+        app.tabBars.buttons["الرئيسية"].tap()
+        XCTAssertTrue(app.staticTexts["هالشهر"].waitForExistence(timeout: 5))
+        picture("8-month")
     }
 
     func testEmptyInboxShowsHowToStart() {
         let app = launch("-demoEmpty")
         XCTAssertTrue(app.buttons["خلّها تدخل لحالها"].waitForExistence(timeout: 20))
-        picture("8-empty")
+        picture("9-empty")
         app.buttons["خلّها تدخل لحالها"].tap()
         XCTAssertTrue(app.buttons["إغلاق"].waitForExistence(timeout: 5))
-        picture("9-setup")
+        picture("10-setup")
         app.buttons["إغلاق"].tap()
         app.buttons["الصق رسايل عندك"].tap()
         XCTAssertTrue(app.textViews["pasteField"].waitForExistence(timeout: 5))
-        picture("10-paste")
+        picture("11-paste")
     }
 }

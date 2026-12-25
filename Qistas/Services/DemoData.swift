@@ -28,6 +28,7 @@ enum DemoData {
             "شراء PoS\nعبر:1234;مدى-ابل باي\nبـSAR \(amount)\nلـ\(name)\n\(stamp(hoursAgo))"
         }
         let messages = [
+            "حوالة واردة راتب\nمبلغ:SAR 5000\nالى:1111\n\(stamp(8))",
             shop("NOOR STORE", "42.50", 1),
             shop("RIYADH CAFE", "19", 2),
             "حوالة محلية واردة بـSR 72\nلـ1111\nمن6666;فلان بن فلان\n\(stamp(3, yearFirst: true))",
