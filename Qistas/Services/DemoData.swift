@@ -37,6 +37,7 @@ enum DemoData {
             shop("NOOR STORE", "31.75", 7),
             "رمز التحقق: 4821 لعملية شراء بـSAR 120",
         ]
-        for message in messages { Ledger.ingest(sms: message, context: context) }
+        // The ones with no date of their own go after the rest.
+        for message in messages { Ledger.ingest(sms: message, receivedAt: Date().addingTimeInterval(-3600 * 5), context: context) }
     }
 }

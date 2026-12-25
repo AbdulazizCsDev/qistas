@@ -37,6 +37,10 @@ jobs:
   test:
     runs-on: macos-26
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [QistasTests, QistasUITests]
     steps:
       - uses: actions/checkout@v5
       - name: Install XcodeGen
@@ -54,6 +58,7 @@ jobs:
             -project Qistas.xcodeproj \
             -scheme Qistas \
             -destination "id=$SIMULATOR" \
+            -only-testing:${{ matrix.suite }} \
             -resultBundlePath "$RUNNER_TEMP/tests.xcresult" \
             CODE_SIGNING_ALLOWED=NO
       - name: Summary and screenshots
@@ -64,6 +69,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: screenshots
+          name: screenshots-${{ matrix.suite }}
           path: ${{ runner.temp }}/screenshots
           retention-days: 7
