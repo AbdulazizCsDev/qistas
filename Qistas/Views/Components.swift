@@ -172,10 +172,11 @@ enum Day {
         Calendar.riyadh.date(byAdding: .day, value: -back, to: date)!.formatted(style.weekday(.wide))
     }
 
-    /// "27 ديسمبر إلى 2 يناير", with the last day included.
+    /// "20 إلى 26 ديسمبر" or "27 ديسمبر إلى 2 يناير", with the last day included.
     static func range(_ start: Date, _ end: Date) -> String {
         let last = Calendar.riyadh.date(byAdding: .day, value: -1, to: end)!
-        return "\(start.formatted(style.day().month(.wide))) إلى \(last.formatted(style.day().month(.wide)))"
+        let sameMonth = Calendar.riyadh.isDate(start, equalTo: last, toGranularity: .month)
+        return "\(start.formatted(sameMonth ? style.day() : style.day().month(.wide))) إلى \(last.formatted(style.day().month(.wide)))"
     }
 }
 

@@ -113,7 +113,7 @@ final class InboxUITests: XCTestCase {
         XCTAssertTrue(app.buttons["unmatched"].exists, "step 9")
         picture("24-obligations")
         gym.tap()
-        let yes = app.buttons["إيه، هذي دفعة النادي"]
+        let yes = app.buttons["linkLikely"]
         picture("25-obligation")
         XCTAssertTrue(yes.waitForExistence(timeout: 5), "step 10")
         yes.tap()

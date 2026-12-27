@@ -157,6 +157,7 @@ struct ObligationSheet: View {
                 Button("إيه، هذي دفعة \(obligation.name)") {
                     withAnimation { _ = Ledger.link(likely, to: obligation, reach: .justThis, context: context) }
                 }
+                .accessibilityIdentifier("linkLikely")
             }
         }
 
