@@ -9,12 +9,15 @@ import QistasCore
 final class PlanSettings {
     var salaryHalalas: Int = 0
     var payday: Int = 25
+    /// Not used since spending became one weekly amount. Kept so older stores open.
     var dailyBudgetHalalas: Int = 0
     var savingsTargetHalalas: Int = 0
     /// Last digits of the main account (salary arrives here).
     var mainAccount: String = ""
     /// Last digits of the savings account.
     var savingsAccount: String = ""
+    /// When weekly amounts began on this phone. Weeks that ended before are not asked about.
+    var weeksSince: Date?
 
     init() {}
 }
@@ -61,6 +64,11 @@ final class ObligationItem {
     var installmentsLeft: Int = 0
     var coversMonths: Int = 1
     var createdAt: Date = Date()
+    /// Lets a payment point at this obligation. Empty for ones made before that was possible.
+    var uid: String = ""
+    /// What the person said about it by hand, and when. It speaks for that salary month only.
+    var markRaw: String = ""
+    var markedAt: Date?
 
     init(name: String, category: String, amount: Money, schedule: ObligationSchedule, installmentsLeft: Int = 0, coversMonths: Int = 1) {
         self.name = name
@@ -70,6 +78,14 @@ final class ObligationItem {
         self.installmentsLeft = installmentsLeft
         self.coversMonths = coversMonths
         self.createdAt = Date()
+        self.uid = UUID().uuidString
+    }
+
+    var stableID: String { uid.isEmpty ? "\(name)-\(createdAt.timeIntervalSince1970)" : uid }
+
+    var mark: ObligationMark? {
+        guard let kind = ObligationMark.Kind(rawValue: markRaw), let markedAt else { return nil }
+        return ObligationMark(kind: kind, date: markedAt)
     }
 
     var schedule: ObligationSchedule { ObligationSchedule(rawValue: scheduleRaw) ?? .monthly }
@@ -127,6 +143,8 @@ final class TransactionItem {
     var rawText: String = ""
     var needsReview: Bool = false
     var createdAt: Date = Date()
+    /// The obligation the person chose for this payment, by its `uid`.
+    var obligationID: String = ""
 
     init(date: Date, amount: Money, kind: TransactionKind, bucket: Bucket, category: String, counterparty: String) {
         self.date = date
@@ -197,6 +215,34 @@ final class MerchantRuleItem {
             category: category,
             bucket: Bucket(rawValue: bucketRaw) ?? .daily,
             scope: RuleScope(rawValue: scopeRaw) ?? .any
+        )
+    }
+}
+
+/// Where the money left from one finished week went.
+@Model
+final class WeekDecisionItem {
+    var weekStart: Date = Date()
+    var weekEnd: Date = Date()
+    var amountHalalas: Int = 0
+    var choiceRaw: String = LeftoverChoice.savings.rawValue
+    var decidedAt: Date = Date()
+
+    init(_ decision: LeftoverDecision) {
+        self.weekStart = decision.weekStart
+        self.weekEnd = decision.weekEnd
+        self.amountHalalas = decision.amount.halalas
+        self.choiceRaw = decision.choice.rawValue
+        self.decidedAt = decision.decidedAt
+    }
+
+    var decision: LeftoverDecision {
+        LeftoverDecision(
+            weekStart: weekStart,
+            weekEnd: weekEnd,
+            amount: Money(halalas: amountHalalas),
+            choice: LeftoverChoice(rawValue: choiceRaw) ?? .savings,
+            decidedAt: decidedAt
         )
     }
 }

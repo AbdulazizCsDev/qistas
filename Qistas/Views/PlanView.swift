@@ -3,7 +3,7 @@ import SwiftData
 import QistasCore
 
 /// The plan, in the order the salary is split:
-/// الراتب ← الالتزامات ← الادخار والمصروف اليومي ← الأهداف ← اللي يبقى للرغبات.
+/// الراتب ← الالتزامات ← الادخار ← الأهداف ← اللي يبقى للصرف، مقسوم على الأسابيع.
 struct PlanView: View {
     @Environment(\.modelContext) private var context
     @Query private var settingsList: [PlanSettings]
@@ -24,7 +24,7 @@ struct PlanView: View {
                 obligationsSection
 
                 if let settings = settingsList.first {
-                    MonthlySplitSection(settings: settings)
+                    SavingsSection(settings: settings)
                 }
 
                 goalsSection
@@ -114,23 +114,22 @@ struct PlanView: View {
 
     private func summary(_ settings: PlanSettings) -> some View {
         let plan = Ledger.plan(settings: settings, obligations: obligations)
-        let left = plan.plannedWishBudget
+        let left = plan.plannedSpending
         return Section {
             LabeledContent("الراتب", value: plan.salary.wholeText)
             LabeledContent("الالتزامات", value: "− " + plan.plannedObligations.wholeText)
             LabeledContent("الادخار", value: "− " + plan.savingsTarget.wholeText)
-            LabeledContent("المصروف اليومي", value: "− " + plan.dailyBudget.wholeText)
-            LabeledContent("يبقى للرغبات", value: left.wholeText)
+            LabeledContent("يبقى للصرف", value: left.wholeText)
                 .fontWeight(.semibold)
                 .foregroundStyle(left.isNegative ? .red : .green)
         } header: {
             Text("5. النتيجة كل شهر")
         } footer: {
             if left.isNegative {
-                Text("الخطة أكبر من الراتب بـ \(left.magnitude.wholeText). خفّف الادخار أو المصروف اليومي أو أحد الالتزامات.")
+                Text("الخطة أكبر من الراتب بـ \(left.magnitude.wholeText). خفّف الادخار أو أحد الالتزامات.")
                     .foregroundStyle(.red)
             } else {
-                Text("هذا اللي تقدر تصرفه على الرغبات بدون ما تمس شي ثاني.")
+                Text("يعني تقريبًا \(plan.plannedWeek.wholeText) كل أسبوع، على كل شي غير التزاماتك.")
             }
         }
         .monospacedDigit()
@@ -154,28 +153,17 @@ struct SalarySection: View {
     }
 }
 
-struct MonthlySplitSection: View {
+struct SavingsSection: View {
     @Bindable var settings: PlanSettings
 
     var body: some View {
         Section {
             RiyalField(title: "الادخار", halalas: $settings.savingsTargetHalalas)
-            RiyalField(
-                title: "المصروف اليومي",
-                halalas: $settings.dailyBudgetHalalas,
-                hint: dailyHint
-            )
         } header: {
-            Text("3. الادخار والمصروف اليومي (للشهر كامل)")
+            Text("3. الادخار (كل شهر)")
         } footer: {
-            Text("المصروف اليومي: الأكل والقهوة والبقالة وأي شي صغير. اكتب مجموعه للشهر، وقسطاس يقسمه على الأيام.")
+            Text("ينحجز من أول الشهر قبل الصرف.")
         }
-    }
-
-    private var dailyHint: String? {
-        let monthly = Money(halalas: settings.dailyBudgetHalalas)
-        guard monthly > .zero else { return nil }
-        return "يعني تقريباً \((monthly / 30).wholeText) باليوم"
     }
 }
 
@@ -241,7 +229,7 @@ struct ObligationForm: View {
                     Text("وش هو؟")
                 } footer: {
                     if !effectiveCategory.isEmpty {
-                        Text("مشترياتك المصنفة «\(effectiveCategory)» تنحسب من هذا الالتزام، مو من المصروف اليومي.")
+                        Text("مشترياتك المصنفة «\(effectiveCategory)» تنحسب من هذا الالتزام، مو من مصروف أسبوعك.")
                     }
                 }
 

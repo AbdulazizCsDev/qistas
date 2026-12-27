@@ -73,10 +73,10 @@ struct ManualEntryView: View {
 
     private var bucketExplanation: String {
         switch bucket {
-        case .daily: return "أكل وقهوة وبقالة وأي مصروف صغير."
+        case .daily: return "أكل وقهوة وبقالة وأي مصروف صغير. ينخصم من أسبوعه."
         case .obligation: return "ينخصم من الالتزام اللي بنفس الاسم في خطتك."
-        case .wish: return "شي تبيه مو ضروري، ينخصم من المتاح للرغبات."
-        case .income: return "فلوس وصلتك غير الراتب، تزيد المتاح للرغبات."
+        case .wish: return "شي تبيه مو ضروري. ينخصم من أسبوعه مثل أي مصروف."
+        case .income: return "فلوس وصلتك غير الراتب، تتوزع على أسابيعك الباقية."
         default: return ""
         }
     }

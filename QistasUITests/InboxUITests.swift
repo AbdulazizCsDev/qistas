@@ -54,7 +54,7 @@ final class InboxUITests: XCTestCase {
 
         // The salary message alone is enough for the month to show.
         app.tabBars.buttons["الرئيسية"].tap()
-        XCTAssertTrue(app.staticTexts["هالشهر"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["weekLeft"].waitForExistence(timeout: 5))
         picture("8-month")
     }
 
@@ -69,5 +69,84 @@ final class InboxUITests: XCTestCase {
         app.buttons["الصق رسايل عندك"].tap()
         XCTAssertTrue(app.textViews["pasteField"].waitForExistence(timeout: 5))
         picture("11-paste")
+    }
+
+    // MARK: - The week and the obligations
+
+    func testWeekLeftoverAndObligations() {
+        let app = launch("-demoWeeks")
+        let home = app.tabBars.buttons["الرئيسية"]
+        XCTAssertTrue(home.waitForExistence(timeout: 20))
+        home.tap()
+
+        let question = app.staticTexts["leftoverQuestion"]
+        XCTAssertTrue(question.waitForExistence(timeout: 5))
+        let week = app.staticTexts["weekLeft"]
+        let before = number(week.label)
+        let leftover = number(question.label)
+        XCTAssertGreaterThan(leftover, 0)
+        picture("20-week-question")
+
+        // To savings: this week stays the same. Undone, then to this week: exactly that much more.
+        app.buttons["للادخار"].tap()
+        XCTAssertTrue(app.staticTexts["confirmation"].waitForExistence(timeout: 5))
+        XCTAssertFalse(question.exists)
+        XCTAssertEqual(number(week.label), before)
+        picture("21-to-savings")
+        app.buttons["تراجع"].tap()
+        XCTAssertTrue(question.waitForExistence(timeout: 5))
+        app.buttons["زيدها على هالأسبوع"].tap()
+        XCTAssertTrue(question.waitForNonExistence(timeout: 5))
+        XCTAssertLessThanOrEqual(abs(number(week.label) - before - leftover), 1)
+        XCTAssertTrue(app.staticTexts["confirmation"].waitForNonExistence(timeout: 15))
+        picture("22-home")
+
+        app.buttons["كل أسابيع الشهر"].tap()
+        XCTAssertTrue(app.staticTexts["من وين جا المبلغ؟"].waitForExistence(timeout: 5))
+        picture("23-weeks")
+        app.buttons["إغلاق"].tap()
+
+        // The gym was paid under another word. One tap stops it from counting twice.
+        app.swipeUp()
+        let gym = app.buttons["obligation-النادي"]
+        XCTAssertTrue(gym.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["unmatched"].exists)
+        picture("24-obligations")
+        gym.tap()
+        let yes = app.buttons["إيه، هذي دفعة النادي"]
+        XCTAssertTrue(yes.waitForExistence(timeout: 5))
+        picture("25-obligation")
+        yes.tap()
+        XCTAssertTrue(yes.waitForNonExistence(timeout: 5))
+        picture("26-linked")
+        app.buttons["إغلاق"].tap()
+        XCTAssertTrue(app.buttons["unmatched"].waitForNonExistence(timeout: 5))
+
+        app.buttons["obligation-النت"].tap()
+        app.buttons["دفعته، وما له رسالة"].tap()
+        XCTAssertTrue(app.buttons["تراجع، ما دفعته كامل للحين"].waitForExistence(timeout: 5))
+        app.buttons["إغلاق"].tap()
+        XCTAssertTrue(app.buttons["obligation-النت"].waitForExistence(timeout: 5))
+        picture("27-obligations-after")
+    }
+
+    func testAffordUsesTheWeek() {
+        let app = launch("-demoWeeks")
+        let home = app.tabBars.buttons["الرئيسية"]
+        XCTAssertTrue(home.waitForExistence(timeout: 20))
+        home.tap()
+        XCTAssertTrue(app.staticTexts["weekLeft"].waitForExistence(timeout: 5))
+        let left = number(app.staticTexts["weekLeft"].label)
+        app.buttons["أقدر أشتريه؟"].tap()
+        let price = app.textFields["0"].firstMatch
+        XCTAssertTrue(price.waitForExistence(timeout: 5))
+        price.tap()
+        price.typeText(String(left + 100))
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "ياخذ من الأسابيع الجاية")).firstMatch.waitForExistence(timeout: 5))
+        picture("28-afford")
+    }
+
+    private func number(_ label: String) -> Int {
+        Int(label.filter { $0.isASCII && $0.isNumber }) ?? -1
     }
 }

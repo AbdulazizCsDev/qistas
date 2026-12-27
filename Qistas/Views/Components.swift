@@ -149,45 +149,68 @@ struct ChipPicker: View {
     }
 }
 
-/// One line of "where the month stands": a label, "X من Y", and a bar.
-struct BudgetLine: View {
-    let title: String
-    let systemImage: String
-    let spent: Money
-    let budget: Money
-    var verb: String = "صرفت"
-    var note: String? = nil
-    var noteIsWarning: Bool = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Label(title, systemImage: systemImage)
-                    .font(.subheadline)
-                Spacer()
-                Text("\(verb) \(spent.wholeFormatted) من \(budget.wholeText)")
-                    .font(.subheadline)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
+extension View {
+    /// The one card look of the home screen. Only a card that asks something is tinted.
+    func card(tint: Color? = nil) -> some View {
+        padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14))
+            .overlay {
+                if let tint { RoundedRectangle(cornerRadius: 14).strokeBorder(tint.opacity(0.6)) }
             }
-            ProgressRow(spent: spent, budget: budget)
-            if let note {
-                Text(note)
-                    .font(.caption)
-                    .foregroundStyle(noteIsWarning ? .red : .secondary)
-            }
-        }
     }
 }
 
-struct ProgressRow: View {
-    let spent: Money
-    let budget: Money
+/// Days the way the bank writes them: Gregorian, with Western digits.
+enum Day {
+    private static let style = Date.FormatStyle(
+        locale: Locale(identifier: "ar_SA@numbers=latn;calendar=gregorian"), calendar: .riyadh, timeZone: Calendar.riyadh.timeZone
+    )
+
+    /// "السبت". `back` steps back that many days, for an end that is not included.
+    static func weekday(_ date: Date, back: Int = 0) -> String {
+        Calendar.riyadh.date(byAdding: .day, value: -back, to: date)!.formatted(style.weekday(.wide))
+    }
+
+    /// "27 ديسمبر إلى 2 يناير", with the last day included.
+    static func range(_ start: Date, _ end: Date) -> String {
+        let last = Calendar.riyadh.date(byAdding: .day, value: -1, to: end)!
+        return "\(start.formatted(style.day().month(.wide))) إلى \(last.formatted(style.day().month(.wide)))"
+    }
+}
+
+/// What a tap just did, with a way back. It leaves on its own.
+struct ConfirmationBar: View {
+    let id: UUID
+    let text: String
+    let undo: @MainActor () -> Void
+    let onGone: () -> Void
 
     var body: some View {
-        let fraction = budget.halalas > 0 ? min(1, Double(spent.halalas) / Double(budget.halalas)) : 0
-        ProgressView(value: fraction)
-            .tint(fraction >= 1 ? .red : (fraction > 0.8 ? .orange : .green))
+        HStack {
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+            Text(text)
+                .font(.subheadline)
+                .accessibilityIdentifier("confirmation")
+            Spacer()
+            Button("تراجع") {
+                withAnimation {
+                    undo()
+                    onGone()
+                }
+            }
+            .fontWeight(.semibold)
+        }
+        .padding(14)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .padding(.horizontal)
+        .padding(.bottom, 8)
+        .transition(.move(edge: .bottom).combined(with: .opacity))
+        .task(id: id) {
+            try? await Task.sleep(for: .seconds(8))
+            guard !Task.isCancelled else { return }
+            withAnimation { onGone() }
+        }
     }
 }
 

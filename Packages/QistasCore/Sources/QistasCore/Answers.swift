@@ -69,9 +69,18 @@ public struct AnswerOption: Hashable, Identifiable, Sendable {
         default: base = shop
         }
         var seen = Set(base.map(\.category)).union(base.map(\.title))
-        let extra = own.filter {
-            !$0.category.isEmpty && $0.bucket.fits(kind.direction) && $0.bucket != .ignored && $0.bucket != .transfer
-                && seen.insert($0.category).inserted
+        var extra: [AnswerOption] = []
+        for option in own where !option.category.isEmpty && option.bucket.fits(kind.direction)
+            && option.bucket != .ignored && option.bucket != .transfer {
+            if seen.insert(option.category).inserted {
+                extra.append(option)
+            } else if option.bucket == .obligation, !(base + extra).contains(where: { $0.category == option.category && $0.bucket == .obligation }) {
+                // A monthly meal plan is called "مطعم" too. Without its own answer the payment
+                // would count as eating out, on top of the obligation.
+                var fixed = option
+                fixed.title += " (التزام)"
+                extra.append(fixed)
+            }
         }
         return base + extra
     }

@@ -74,8 +74,9 @@ final class LedgerTests: XCTestCase {
         Ledger.answer(all()[0], with: option("ملابس"), reach: .everyTime, context: context)
         Ledger.ingest(sms: sms("70"), context: context)
         let salaries = Ledger.salaries(all(), settings: nil)
-        let activity = Ledger.activity(transactions: all(), cycle: salaries.cycle(containing: Date()), salaries: salaries)
-        XCTAssertEqual(activity.wishSpent, Money(riyals: 135))
+        let cycle = salaries.cycle(containing: Date())
+        let input = Ledger.input(transactions: all(), cycle: cycle, plan: BudgetPlan(salary: .zero, savingsTarget: .zero, obligations: []), salaries: salaries)
+        XCTAssertEqual(input.spending.map(\.amount).sum(), Money(riyals: 135))
         XCTAssertEqual(Ledger.questions(all()).count, 0)
     }
 
@@ -107,11 +108,17 @@ final class LedgerTests: XCTestCase {
 
     private func salary(_ amount: String, _ stamp: String) -> String { "حوالة واردة راتب\nمبلغ:SAR \(amount)\nالى:1111\n\(stamp)" }
 
-    private func month(on date: Date) -> (cycle: PayCycle, activity: CycleActivity) {
-        let salaries = Ledger.salaries(all(), settings: Ledger.settings(in: context))
-        let cycle = salaries.cycle(containing: date)
-        return (cycle, Ledger.activity(transactions: all(), cycle: cycle, salaries: salaries))
+    private func month(on date: Date) -> Ledger.Month {
+        Ledger.month(
+            transactions: all(),
+            settings: Ledger.settings(in: context),
+            obligations: (try? context.fetch(FetchDescriptor<ObligationItem>(sortBy: [SortDescriptor(\.createdAt)]))) ?? [],
+            decisions: (try? context.fetch(FetchDescriptor<WeekDecisionItem>())) ?? [],
+            now: date
+        )
     }
+
+    private func extra(_ month: Ledger.Month) -> Money { month.input.extraIncome.map(\.amount).sum() }
 
     /// His case: the salary came a day early, and spending from that day is pasted first.
     func testSalaryPastedAfterTheSpendingMovesTheMonth() {
@@ -126,9 +133,9 @@ final class LedgerTests: XCTestCase {
             XCTAssertNotNil(paid.salaryDate)
 
             let month = month(on: date(2026, 12, 25))
-            XCTAssertEqual(month.cycle.start, date(2026, 12, 24, 0))
-            XCTAssertEqual(month.activity.dailySpent, Money(riyals: 100))
-            XCTAssertEqual(month.activity.extraIncome, .zero, "the salary is not counted on top of the plan")
+            XCTAssertEqual(month.input.cycle.start, date(2026, 12, 24, 0))
+            XCTAssertEqual(month.input.spending.map(\.amount).sum(), Money(riyals: 100))
+            XCTAssertEqual(extra(month), .zero, "the salary is not counted on top of the plan")
             XCTAssertEqual(Ledger.settings(in: context).salaryHalalas, 500_050)
         }
     }
@@ -139,8 +146,8 @@ final class LedgerTests: XCTestCase {
         Ledger.ingest(sms: salary("2000", "28/12/26 01:05"), receivedAt: date(2026, 12, 28), context: context)
         XCTAssertEqual(Ledger.settings(in: context).salaryHalalas, 500_000)
         let month = month(on: date(2026, 12, 29))
-        XCTAssertEqual(month.cycle.start, date(2026, 12, 24, 0))
-        XCTAssertEqual(month.activity.extraIncome, Money(riyals: 2000))
+        XCTAssertEqual(month.input.cycle.start, date(2026, 12, 24, 0))
+        XCTAssertEqual(extra(month), Money(riyals: 2000))
     }
 
     func testTransferAnsweredAsSalaryAndUndone() {
@@ -148,8 +155,81 @@ final class LedgerTests: XCTestCase {
         Ledger.ingest(sms: "حوالة محلية واردة بـSR 5000\nلـ1111\nمن6666;شركة تجريبية\n26/12/24 10:00", receivedAt: date(2026, 12, 24), context: context)
         let answered = Ledger.answer(all()[0], with: option("راتبي", .incomingTransfer), reach: .everyTime, context: context)
         XCTAssertEqual(Ledger.settings(in: context).salaryHalalas, 500_000)
-        XCTAssertEqual(month(on: date(2026, 12, 24)).activity.extraIncome, .zero)
+        XCTAssertEqual(extra(month(on: date(2026, 12, 24))), .zero)
         answered.undo()
         XCTAssertEqual(Ledger.settings(in: context).salaryHalalas, 100)
+    }
+
+    // MARK: - Weeks and obligations
+
+    private func startDecember() {
+        let settings = Ledger.settings(in: context)
+        settings.savingsTargetHalalas = 100_000
+        Ledger.ingest(sms: salary("5200", "24/12/26 01:05"), receivedAt: date(2026, 12, 24), context: context)
+        context.insert(ObligationItem(name: "السكن", category: "سكن", amount: Money(riyals: 1000), schedule: .monthly))
+        Ledger.startWeeks(context: context, now: date(2026, 12, 24, 9))
+    }
+
+    /// 3200 for 32 days: 300 for the first three.
+    func testFinishedWeekIsAskedOnceAndEitherAnswerMovesExactlyThatMuch() throws {
+        startDecember()
+        Ledger.ingest(sms: shop("NOOR STORE", "215", "25/12/26 18:40"), receivedAt: date(2026, 12, 25), context: context)
+        XCTAssertEqual(month(on: date(2026, 12, 26)).waiting.count, 0)
+        XCTAssertEqual(month(on: date(2026, 12, 26)).weeks.current?.left, Money(riyals: 85))
+
+        let sunday = date(2026, 12, 27, 9)
+        let asked = month(on: sunday)
+        XCTAssertEqual(asked.waiting.count, 1)
+
+        let saved = Ledger.decide(asked.waiting[0], .savings, now: sunday, context: context)!
+        try context.save()
+        var after = month(on: sunday)
+        XCTAssertEqual(after.waiting.count, 0)
+        XCTAssertEqual(after.savedFromWeeks, Money(riyals: 85))
+        XCTAssertEqual(after.weeks.current?.allowance, asked.weeks.current?.allowance)
+
+        saved.choiceRaw = LeftoverChoice.nextWeek.rawValue
+        after = month(on: sunday)
+        XCTAssertEqual(after.savedFromWeeks, .zero)
+        XCTAssertEqual(after.weeks.current?.allowance, asked.weeks.current!.allowance + Money(riyals: 85))
+    }
+
+    func testWeeksDoNotAskAboutTimeBeforeTheUpdate() {
+        startDecember()
+        Ledger.settings(in: context).weeksSince = date(2026, 12, 28)
+        XCTAssertEqual(month(on: date(2026, 12, 28)).waiting.count, 0)
+        XCTAssertEqual(month(on: date(2027, 1, 3)).waiting.count, 1)
+    }
+
+    /// The rent was answered "إيجار" and the plan calls it "السكن".
+    func testPaymentFiledUnderAnotherWordCanBeLinkedAndUndone() {
+        startDecember()
+        Ledger.ingest(sms: shop("HOME CO", "1000", "25/12/26 18:40"), receivedAt: date(2026, 12, 25), context: context)
+        let payment = all().last!
+        Ledger.answer(payment, with: AnswerOption("إيجار", .obligation), reach: .justThis, context: context)
+        let before = month(on: date(2026, 12, 25, 20))
+        XCTAssertEqual(before.board.committed, Money(riyals: 2000), "counted twice until it is linked")
+        XCTAssertEqual(Ledger.likelyPayment(for: before.board.lines[0], in: before, transactions: all()), payment)
+
+        let rent = try! context.fetch(FetchDescriptor<ObligationItem>())[0]
+        let linked = Ledger.link(payment, to: rent, reach: .justThis, context: context)
+        let after = month(on: date(2026, 12, 25, 20))
+        XCTAssertEqual(after.board.committed, Money(riyals: 1000))
+        XCTAssertTrue(after.board.lines[0].isDone)
+        XCTAssertEqual(after.weeks.leftUntilSalary, before.weeks.leftUntilSalary + Money(riyals: 1000))
+
+        linked.undo()
+        XCTAssertEqual(month(on: date(2026, 12, 25, 20)).board.committed, Money(riyals: 2000))
+    }
+
+    func testMarkedByHandThenTheMessageArrives() {
+        startDecember()
+        let rent = try! context.fetch(FetchDescriptor<ObligationItem>())[0]
+        Ledger.mark(rent, .paid, now: date(2026, 12, 25))
+        XCTAssertEqual(month(on: date(2026, 12, 25)).board.remaining, .zero)
+        Ledger.ingest(sms: shop("HOME CO", "1000", "25/12/26 18:40"), receivedAt: date(2026, 12, 25), context: context)
+        _ = Ledger.link(all().last!, to: rent, reach: .everyTime, context: context)
+        XCTAssertEqual(month(on: date(2026, 12, 26)).board.committed, Money(riyals: 1000))
+        XCTAssertEqual(month(on: date(2027, 1, 26)).board.remaining, Money(riyals: 1000), "a new month starts unpaid")
     }
 }

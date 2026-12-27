@@ -47,78 +47,34 @@ public struct PayCycle: Equatable, Sendable {
     }
 }
 
-public struct PlannedObligation: Equatable, Sendable {
-    public var name: String
-    /// Spending in this category counts toward this obligation (e.g. "بنزين").
-    public var category: String
-    /// What this obligation costs per month (a lump sum is spread over the months it covers).
-    public var monthlyAmount: Money
-
-    public init(name: String, category: String, monthlyAmount: Money) {
-        self.name = name
-        self.category = category
-        self.monthlyAmount = monthlyAmount
-    }
-}
-
-/// The monthly plan: where the salary is meant to go.
+/// The monthly plan: what is taken from the salary before spending.
 public struct BudgetPlan: Equatable, Sendable {
     public var salary: Money
-    public var dailyBudget: Money
     public var savingsTarget: Money
     public var obligations: [PlannedObligation]
 
-    public init(salary: Money, dailyBudget: Money, savingsTarget: Money, obligations: [PlannedObligation]) {
+    public init(salary: Money, savingsTarget: Money, obligations: [PlannedObligation]) {
         self.salary = salary
-        self.dailyBudget = dailyBudget
         self.savingsTarget = savingsTarget
         self.obligations = obligations
     }
 
     public var plannedObligations: Money { obligations.map(\.monthlyAmount).sum() }
 
-    /// What is left for wishes in a normal month if everything goes to plan.
-    public var plannedWishBudget: Money {
-        salary - plannedObligations - savingsTarget - dailyBudget
-    }
-}
+    /// What is left to spend in a normal month if everything goes to plan.
+    public var plannedSpending: Money { salary - plannedObligations - savingsTarget }
 
-/// What actually happened in the current cycle.
-public struct CycleActivity: Equatable, Sendable {
-    public var obligationPaidByCategory: [String: Money]
-    public var dailySpent: Money
-    public var wishSpent: Money
-    public var extraIncome: Money
-
-    public init(
-        obligationPaidByCategory: [String: Money] = [:],
-        dailySpent: Money = .zero,
-        wishSpent: Money = .zero,
-        extraIncome: Money = .zero
-    ) {
-        self.obligationPaidByCategory = obligationPaidByCategory
-        self.dailySpent = dailySpent
-        self.wishSpent = wishSpent
-        self.extraIncome = extraIncome
-    }
-}
-
-public struct BudgetSnapshot: Equatable, Sendable {
-    /// The headline number: what can go to wishes this cycle without touching anything else.
-    public var availableForWishes: Money
-    /// Obligations as they really are: the plan, or more if a category went over.
-    public var committed: Money
-    public var obligationsPaid: Money
-    public var dailyRemaining: Money
-    /// What can be spent today and still keep the daily budget until payday.
-    public var todayAllowance: Money
-    public var daysRemaining: Int
-    public var dailyOverspend: Money
+    /// About how much that is for a normal week.
+    public var plannedWeek: Money { plannedSpending * 7 / 30 }
 }
 
 public enum AffordVerdict: Equatable, Sendable {
+    /// Fits in this week.
     case buyNow
+    /// Fits in this week, but leaves little for the rest of it.
     case buyNowTight
+    /// More than this week has, but the weeks until the salary can carry it.
+    case buyNowFromLaterWeeks(weekBefore: Money, weekAfter: Money)
     case waitNextCycle
     case waitCycles(Int)
     case makeItAGoal
@@ -126,8 +82,10 @@ public enum AffordVerdict: Equatable, Sendable {
 
 public struct AffordabilityResult: Equatable, Sendable {
     public var verdict: AffordVerdict
-    /// Wishes money left after buying now (negative when it does not fit).
-    public var remainingAfter: Money
+    /// Left of this week after buying now (negative when it is more than the week has).
+    public var weekAfter: Money
+    /// Left until the salary after buying now (negative when it does not fit).
+    public var monthAfter: Money
     public var installmentMonthly: Money?
     public var installmentFits: Bool?
 }
@@ -157,58 +115,32 @@ public struct GoalProjection: Equatable, Sendable {
 }
 
 public enum BudgetEngine {
-    public static func snapshot(
-        plan: BudgetPlan,
-        activity: CycleActivity,
-        cycle: PayCycle,
-        today: Date,
-        calendar: Calendar = .riyadh
-    ) -> BudgetSnapshot {
-        var plannedByCategory: [String: Money] = [:]
-        for obligation in plan.obligations {
-            plannedByCategory[obligation.category, default: .zero] += obligation.monthlyAmount
-        }
-        let categories = Set(plannedByCategory.keys).union(activity.obligationPaidByCategory.keys)
-        var committed = Money.zero
-        for category in categories {
-            committed += max(plannedByCategory[category] ?? .zero, activity.obligationPaidByCategory[category] ?? .zero)
-        }
-        let obligationsPaid = activity.obligationPaidByCategory.values.sum()
-
-        let dailyUsed = max(plan.dailyBudget, activity.dailySpent)
-        let available = plan.salary + activity.extraIncome - committed - plan.savingsTarget - dailyUsed - activity.wishSpent
-
-        let days = cycle.daysRemaining(from: today, calendar: calendar)
-        let dailyRemaining = max(.zero, plan.dailyBudget - activity.dailySpent)
-        return BudgetSnapshot(
-            availableForWishes: available,
-            committed: committed,
-            obligationsPaid: obligationsPaid,
-            dailyRemaining: dailyRemaining,
-            todayAllowance: dailyRemaining / days,
-            daysRemaining: days,
-            dailyOverspend: max(.zero, activity.dailySpent - plan.dailyBudget)
-        )
-    }
-
-    /// "أقدر أشتريه؟" — whether a price fits now, and if not, how long until it does.
+    /// "أقدر أشتريه؟" — answered from the same numbers the home screen shows: this week
+    /// first, then the weeks until the salary, then the salaries after it.
     public static func canAfford(
         price: Money,
-        snapshot: BudgetSnapshot,
+        weeks: WeekPlan,
         plan: BudgetPlan,
         installments: Int? = nil
     ) -> AffordabilityResult {
-        let available = snapshot.availableForWishes
-        let perCycle = max(plan.plannedWishBudget, .zero)
+        let week = weeks.current?.left ?? .zero
+        let month = weeks.leftUntilSalary
+        let perCycle = max(plan.plannedSpending, .zero)
         let verdict: AffordVerdict
 
-        if price <= available {
-            let left = available - price
-            verdict = left < perCycle / 10 ? .buyNowTight : .buyNow
+        if price <= min(week, month) {
+            let isLastDay = weeks.daysLeftInWeek <= 1
+            let quarter = (weeks.current?.allowance ?? .zero) / 4
+            verdict = !isLastDay && week - price < quarter ? .buyNowTight : .buyNow
+        } else if price <= month {
+            // What is left of this week goes first, and the rest comes out of the others.
+            let days = max(weeks.daysAfterThisWeek, 1)
+            let before = weeks.leftAfterThisWeek
+            verdict = .buyNowFromLaterWeeks(weekBefore: before * 7 / days, weekAfter: (month - price) * 7 / days)
         } else if perCycle == .zero {
             verdict = .makeItAGoal
         } else {
-            let shortfall = price - max(available, .zero)
+            let shortfall = price - max(month, .zero)
             let cycles = (shortfall.halalas + perCycle.halalas - 1) / perCycle.halalas
             switch cycles {
             case ...1: verdict = .waitNextCycle
@@ -217,11 +149,11 @@ public enum BudgetEngine {
             }
         }
 
-        var result = AffordabilityResult(verdict: verdict, remainingAfter: available - price)
+        var result = AffordabilityResult(verdict: verdict, weekAfter: week - price, monthAfter: month - price)
         if let parts = installments, parts > 1 {
             let monthly = price.dividedRoundingUp(by: parts)
             result.installmentMonthly = monthly
-            result.installmentFits = monthly <= perCycle && monthly <= max(available, .zero)
+            result.installmentFits = monthly <= perCycle && monthly <= max(month, .zero)
         }
         return result
     }

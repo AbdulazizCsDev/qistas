@@ -3,7 +3,7 @@ import QistasCore
 
 struct AffordView: View {
     @Environment(\.dismiss) private var dismiss
-    let snapshot: BudgetSnapshot
+    let weeks: WeekPlan
     let plan: BudgetPlan
 
     @State private var name = ""
@@ -29,7 +29,7 @@ struct AffordView: View {
                     Section("الجواب") {
                         let result = BudgetEngine.canAfford(
                             price: price,
-                            snapshot: snapshot,
+                            weeks: weeks,
                             plan: plan,
                             installments: installments > 1 ? installments : nil
                         )
@@ -40,7 +40,7 @@ struct AffordView: View {
                             .font(.subheadline)
                         if let monthly = result.installmentMonthly, let fits = result.installmentFits {
                             Text("بالأقساط: \(monthly.riyalText) كل شهر لمدة \(installments) شهور. "
-                                 + (fits ? "تمشي مع ميزانية الرغبات." : "أكبر من اللي يتوفر لك للرغبات كل شهر."))
+                                 + (fits ? "تمشي مع مصروفك." : "أكبر من اللي يبقى لك للصرف."))
                                 .font(.subheadline)
                                 .foregroundStyle(fits ? .green : .orange)
                         }
@@ -48,8 +48,8 @@ struct AffordView: View {
                 }
 
                 Section {
-                    LabeledContent("المتاح للرغبات الحين", value: snapshot.availableForWishes.wholeText)
-                    LabeledContent("يتوفر للرغبات كل شهر", value: max(plan.plannedWishBudget, .zero).wholeText)
+                    LabeledContent("باقي لك هالأسبوع", value: max(weeks.current?.left ?? .zero, .zero).wholeText)
+                    LabeledContent("باقي لك لين الراتب", value: weeks.leftUntilSalary.wholeText)
                 }
                 .monospacedDigit()
             }
@@ -67,7 +67,8 @@ struct AffordView: View {
         let thing = name.isEmpty ? "هذا" : name
         switch result.verdict {
         case .buyNow: return "✅ تقدر تشتري \(thing) الحين"
-        case .buyNowTight: return "⚠️ تقدر، بس بيضيق عليك"
+        case .buyNowTight: return "⚠️ تقدر، بس يضيق عليك هالأسبوع"
+        case .buyNowFromLaterWeeks: return "⚠️ تقدر، بس ياخذ من الأسابيع الجاية"
         case .waitNextCycle: return "⏳ أجّله للراتب الجاي"
         case .waitCycles(let n): return "⏳ أجّله \(n) شهور"
         case .makeItAGoal: return "🎯 خلّه هدف ادخار"
@@ -77,20 +78,22 @@ struct AffordView: View {
     private func explanation(_ result: AffordabilityResult, price: Money) -> String {
         switch result.verdict {
         case .buyNow, .buyNowTight:
-            return "بيبقى لك \(result.remainingAfter.wholeText) للرغبات لين الراتب، وما يمس التزاماتك ولا ادخارك ولا مصروفك اليومي."
+            return "بيبقى لك \(result.weekAfter.wholeText) لباقي الأسبوع، وما يمس التزاماتك ولا ادخارك ولا الأسابيع الجاية."
+        case .buyNowFromLaterWeeks(let before, let after):
+            return "أكبر من اللي باقي لك هالأسبوع. لو شريته ما يبقى لهالأسبوع شي، وكل أسبوع بعده يصير تقريبًا \(after.wholeText) بدل \(before.wholeText) لين الراتب."
         case .waitNextCycle:
-            return "ينقصك \((price - max(snapshot.availableForWishes, .zero)).wholeText). مع الراتب الجاي يتوفر لك."
+            return "ينقصك \((price - max(weeks.leftUntilSalary, .zero)).wholeText). مع الراتب الجاي يتوفر لك."
         case .waitCycles:
-            return "سعره أكبر من اللي يتوفر لك للرغبات في شهر واحد، فتحتاج تجمع له كم شهر."
+            return "سعره أكبر من اللي يبقى لك للصرف في شهر واحد، فتحتاج تجمع له كم شهر."
         case .makeItAGoal:
-            return "يحتاج أكثر من 3 شهور من ميزانية الرغبات. أضفه في الأهداف عشان يتجمع له من الادخار."
+            return "يحتاج أكثر من 3 شهور من مصروفك. أضفه في الأهداف عشان يتجمع له من الادخار."
         }
     }
 
     private func color(_ verdict: AffordVerdict) -> Color {
         switch verdict {
         case .buyNow: return .green
-        case .buyNowTight, .waitNextCycle, .waitCycles: return .orange
+        case .buyNowTight, .buyNowFromLaterWeeks, .waitNextCycle, .waitCycles: return .orange
         case .makeItAGoal: return .purple
         }
     }

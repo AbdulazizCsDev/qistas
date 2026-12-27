@@ -15,6 +15,7 @@ enum DemoData {
 
     @MainActor
     static func fill(_ context: ModelContext) {
+        if mode == "-demoWeeks" { fillWeeks(context) }
         guard mode == "-demo", ((try? context.fetchCount(FetchDescriptor<TransactionItem>())) ?? 0) == 0 else { return }
         let calendar = Calendar.riyadh
         func stamp(_ hoursAgo: Int, yearFirst: Bool = false) -> String {
@@ -42,5 +43,42 @@ enum DemoData {
         ]
         // The ones with no date of their own go after the rest.
         for message in messages { Ledger.ingest(sms: message, receivedAt: Date().addingTimeInterval(-3600 * 5), context: context) }
+    }
+
+    /// Twelve days into a salary month: a week that just finished with money left, and
+    /// obligations in every state.
+    @MainActor
+    private static func fillWeeks(_ context: ModelContext) {
+        guard ((try? context.fetchCount(FetchDescriptor<ObligationItem>())) ?? 0) == 0 else { return }
+        let calendar = Calendar.riyadh
+        let today = calendar.startOfDay(for: Date())
+        func ago(_ days: Int) -> Date { calendar.date(byAdding: .day, value: -days, to: today)!.addingTimeInterval(1) }
+
+        let settings = Ledger.settings(in: context)
+        settings.payday = calendar.component(.day, from: ago(12))
+        settings.salaryHalalas = 600_000
+        settings.savingsTargetHalalas = 80_000
+        // Only the week that ended in the last seven days is asked about.
+        settings.weeksSince = ago(7)
+
+        let rent = ObligationItem(name: "السكن", category: "سكن", amount: Money(riyals: 1200), schedule: .monthly)
+        for item in [
+            rent,
+            ObligationItem(name: "بنزين", category: "بنزين", amount: Money(riyals: 300), schedule: .monthly),
+            ObligationItem(name: "النت", category: "نت", amount: Money(riyals: 150), schedule: .monthly),
+            ObligationItem(name: "النادي", category: "نادي", amount: Money(riyals: 200), schedule: .monthly),
+        ] { context.insert(item) }
+
+        func add(_ days: Int, _ riyals: Int, _ kind: TransactionKind, _ bucket: Bucket, _ category: String, _ name: String) {
+            context.insert(TransactionItem(date: ago(days), amount: Money(riyals: riyals), kind: kind, bucket: bucket, category: category, counterparty: name))
+        }
+        add(12, 6000, .salary, .income, AnswerOption.salaryCategory, "")
+        add(12, 1200, .outgoingTransfer, .obligation, "سكن", "فلان بن فلان")
+        add(11, 120, .purchase, .obligation, "بنزين", "DEMO FUEL")
+        // Filed as something the plan calls by another name.
+        add(9, 200, .purchase, .obligation, "رياضة", "DEMO GYM")
+        for day in 1...12 { add(day, 60 + day * 3, .purchase, .daily, day % 3 == 0 ? "قهوة" : "بقالة", day % 3 == 0 ? "RIYADH CAFE" : "NOOR STORE") }
+        add(0, 24, .purchase, .daily, "قهوة", "RIYADH CAFE")
+        try? context.save()
     }
 }

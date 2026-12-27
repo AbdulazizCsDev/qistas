@@ -134,30 +134,7 @@ struct InboxView: View {
     @ViewBuilder
     private var confirmation: some View {
         if let answered {
-            HStack {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-                Text(answered.text)
-                    .font(.subheadline)
-                    .accessibilityIdentifier("confirmation")
-                Spacer()
-                Button("تراجع") {
-                    withAnimation {
-                        answered.undo()
-                        self.answered = nil
-                    }
-                }
-                .fontWeight(.semibold)
-            }
-            .padding(14)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
-            .padding(.horizontal)
-            .padding(.bottom, 8)
-            .transition(.move(edge: .bottom).combined(with: .opacity))
-            .task(id: answered.id) {
-                try? await Task.sleep(for: .seconds(8))
-                guard !Task.isCancelled else { return }
-                withAnimation { self.answered = nil }
-            }
+            ConfirmationBar(id: answered.id, text: answered.text, undo: answered.undo) { self.answered = nil }
         }
     }
 
@@ -243,8 +220,6 @@ struct CategoryTotal: Identifiable {
 }
 
 extension Ledger.Answered {
-    var id: String { "\(name)-\(answer)-\(count)" }
-
     var text: String {
         if answer == AnswerOption.notMoneyCategory { return "تمام، ما راح أسألك عن مثلها." }
         guard count > 1 else { return "تمام، «\(answer)»." }

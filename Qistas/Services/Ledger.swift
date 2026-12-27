@@ -9,6 +9,7 @@ enum SharedStore {
         GoalItem.self,
         TransactionItem.self,
         MerchantRuleItem.self,
+        WeekDecisionItem.self,
     ])
 
     static let container: ModelContainer = {
@@ -36,10 +37,9 @@ enum Ledger {
     static func plan(settings: PlanSettings, obligations: [ObligationItem]) -> BudgetPlan {
         BudgetPlan(
             salary: Money(halalas: settings.salaryHalalas),
-            dailyBudget: Money(halalas: settings.dailyBudgetHalalas),
             savingsTarget: Money(halalas: settings.savingsTargetHalalas),
             obligations: obligations.map {
-                PlannedObligation(name: $0.name, category: $0.category, monthlyAmount: $0.monthlyShare)
+                PlannedObligation(id: $0.stableID, name: $0.name, category: $0.category, monthlyAmount: $0.monthlyShare, mark: $0.mark)
             }
         )
     }
@@ -48,28 +48,127 @@ enum Ledger {
         SalaryCalendar(payday: settings?.payday ?? 25, payments: transactions.compactMap(\.salaryPayment))
     }
 
-    static func activity(transactions: [TransactionItem], cycle: PayCycle, salaries: SalaryCalendar) -> CycleActivity {
-        var activity = CycleActivity()
-        for transaction in transactions where cycle.contains(transaction.date) {
+    /// Sorts one salary month's records into payments, spending and extra income.
+    /// A payment's `id` is its place in `transactions`.
+    static func input(transactions: [TransactionItem], cycle: PayCycle, plan: BudgetPlan, salaries: SalaryCalendar) -> MonthInput {
+        var payments: [ObligationPayment] = []
+        var spending: [DatedMoney] = []
+        var extraIncome: [DatedMoney] = []
+        for (index, transaction) in transactions.enumerated() where cycle.contains(transaction.date) {
             let total = transaction.total
             switch transaction.bucket {
             case .obligation:
-                activity.obligationPaidByCategory[transaction.category, default: .zero] += total
-            case .daily:
-                activity.dailySpent += total
-            case .wish:
-                activity.wishSpent += total
+                payments.append(ObligationPayment(
+                    id: index, date: transaction.date, amount: total, category: transaction.category,
+                    name: transaction.counterparty, obligationID: transaction.obligationID
+                ))
+            case .daily, .wish:
+                spending.append(DatedMoney(date: transaction.date, amount: total))
             case .reimbursement:
-                activity.dailySpent -= total
+                spending.append(DatedMoney(date: transaction.date, amount: Money.zero - total))
             case .income:
                 // The salary itself is in the plan. A bonus worded as one is extra.
                 if let payment = transaction.salaryPayment, salaries.isSalary(payment) { continue }
-                activity.extraIncome += transaction.amount
+                extraIncome.append(DatedMoney(date: transaction.date, amount: transaction.amount))
             case .savings, .transfer, .review, .ignored:
                 break
             }
         }
-        return activity
+        return MonthInput(cycle: cycle, plan: plan, payments: payments, spending: spending, extraIncome: extraIncome)
+    }
+
+    /// Everything the home screen shows about the current salary month.
+    struct Month {
+        var input: MonthInput
+        var board: ObligationBoard
+        var weeks: WeekPlan
+        /// Finished weeks with money left and no answer yet, oldest first. The last week of the
+        /// month before can be one of them.
+        var waiting: [BudgetWeek]
+        /// Money from finished weeks that was sent to savings this month.
+        var savedFromWeeks: Money
+        var daysUntilSalary: Int
+    }
+
+    static func month(
+        transactions: [TransactionItem], settings: PlanSettings, obligations: [ObligationItem], decisions: [WeekDecisionItem], now: Date = Date()
+    ) -> Month {
+        let salaries = salaries(transactions, settings: settings)
+        let cycle = salaries.cycle(containing: now)
+        let plan = plan(settings: settings, obligations: obligations)
+        let answers = decisions.map(\.decision)
+        let moved = WeekPlan.moved(answers, salaries: salaries)
+        // Until weekly amounts begin, nothing is asked.
+        let since = settings.weeksSince ?? .distantFuture
+
+        let input = input(transactions: transactions, cycle: cycle, plan: plan, salaries: salaries)
+        let weeks = WeekPlan(input, decisions: answers, moved: moved, askingSince: since, now: now)
+
+        var waiting = weeks.waiting
+        if since < cycle.start {
+            let before = salaries.cycle(before: cycle)
+            var oldPlan = plan
+            if let salary = salaries.salary(of: before) { oldPlan.salary = salary.amount }
+            let old = Self.input(transactions: transactions, cycle: before, plan: oldPlan, salaries: salaries)
+            waiting = WeekPlan(old, decisions: answers, moved: moved, askingSince: since, now: now).waiting + waiting
+        }
+        return Month(
+            input: input,
+            board: input.board,
+            weeks: weeks,
+            waiting: waiting,
+            savedFromWeeks: answers.filter { $0.choice == .savings && cycle.contains($0.decidedAt) }.map(\.amount).sum(),
+            daysUntilSalary: cycle.daysRemaining(from: now)
+        )
+    }
+
+    /// Weekly amounts begin the first time the app opens with a salary in it.
+    static func startWeeks(context: ModelContext, now: Date = Date()) {
+        guard let settings = try? context.fetch(FetchDescriptor<PlanSettings>()).first,
+              settings.salaryHalalas > 0, settings.weeksSince == nil else { return }
+        settings.weeksSince = now
+    }
+
+    /// Records where a finished week's money goes. The app only counts it: moving it to a
+    /// savings account is done in the bank's own app.
+    @discardableResult
+    static func decide(_ week: BudgetWeek, _ choice: LeftoverChoice, now: Date = Date(), context: ModelContext) -> WeekDecisionItem? {
+        guard case .waiting(let amount) = week.state else { return nil }
+        let item = WeekDecisionItem(LeftoverDecision(weekStart: week.start, weekEnd: week.end, amount: amount, choice: choice, decidedAt: now))
+        context.insert(item)
+        return item
+    }
+
+    // MARK: - Obligations
+
+    /// A recorded payment of exactly what this unpaid obligation costs, filed as something else.
+    static func likelyPayment(for line: ObligationLine, in month: Month, transactions: [TransactionItem]) -> TransactionItem? {
+        // Small round prices repeat too often to mean anything.
+        guard line.mark == nil, line.parts.isEmpty, line.planned >= Money(riyals: 50) else { return nil }
+        return payable(in: month, transactions: transactions).first { ($0.total - line.planned).magnitude <= Money(riyals: 1) }
+    }
+
+    /// Payments of this month that no obligation in the plan has.
+    static func payable(in month: Month, transactions: [TransactionItem]) -> [TransactionItem] {
+        let taken = Set(month.board.lines.flatMap(\.parts).map(\.payment))
+        return transactions.enumerated().filter { index, item in
+            month.input.cycle.contains(item.date) && !taken.contains(index) && item.total > .zero
+                && (item.kind.direction == .outflow || item.direction == .outflow)
+        }.map(\.element)
+    }
+
+    /// Counts a payment toward one obligation, whatever it was filed as.
+    static func link(_ item: TransactionItem, to obligation: ObligationItem, reach: AnswerReach, context: ModelContext) -> Answered {
+        if obligation.uid.isEmpty { obligation.uid = UUID().uuidString }
+        let option = AnswerOption(obligation.name, category: obligation.category, .obligation)
+        let answered = answer(item, with: option, reach: reach, context: context)
+        item.obligationID = obligation.uid
+        return answered
+    }
+
+    static func mark(_ obligation: ObligationItem, _ kind: ObligationMark.Kind?, now: Date = Date()) {
+        obligation.markRaw = kind?.rawValue ?? ""
+        obligation.markedAt = kind == nil ? nil : now
     }
 
     /// Money moved from the savings account back to the main one during the cycle.
@@ -233,7 +332,8 @@ enum Ledger {
     }
 
     /// What one tap did, and how to take it back.
-    struct Answered {
+    struct Answered: Identifiable {
+        let id = UUID()
         var name: String
         var answer: String
         var count: Int
@@ -258,11 +358,12 @@ enum Ledger {
             touched.append(payment)
         }
 
-        let before = touched.map { ($0, $0.category, $0.bucketRaw, $0.needsReview) }
+        let before = touched.map { ($0, $0.category, $0.bucketRaw, $0.needsReview, $0.obligationID) }
         for changed in touched {
             changed.category = option.category
             changed.bucket = option.bucket
             changed.needsReview = false
+            changed.obligationID = ""
         }
         let settings = settings(in: context)
         let salaryBefore = settings.salaryHalalas
@@ -278,10 +379,11 @@ enum Ledger {
         }
 
         return Answered(name: name, answer: option.title, count: outcome.changed.count) {
-            for (changed, category, bucket, needsReview) in before where !changed.isDeleted {
+            for (changed, category, bucket, needsReview, obligationID) in before where !changed.isDeleted {
                 changed.category = category
                 changed.bucketRaw = bucket
                 changed.needsReview = needsReview
+                changed.obligationID = obligationID
             }
             settings.salaryHalalas = salaryBefore
             if let saved { context.delete(saved) }

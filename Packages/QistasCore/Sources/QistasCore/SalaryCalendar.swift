@@ -72,6 +72,14 @@ public struct SalaryCalendar: Sendable {
     /// Whether this payment began a month. Other payments worded as a salary are extra income.
     public func isSalary(_ payment: SalaryPayment) -> Bool { salaries.values.contains(payment) }
 
+    /// The month before this one.
+    public func cycle(before cycle: PayCycle) -> PayCycle { self.cycle(containing: cycle.start.addingTimeInterval(-1)) }
+
+    /// The salary that began a month, when its message is there.
+    public func salary(of cycle: PayCycle) -> SalaryPayment? {
+        salaries.values.first { calendar.startOfDay(for: $0.date) == cycle.start }
+    }
+
     /// The most recent salary.
     public var latest: SalaryPayment? { salaries.values.max { $0.date < $1.date } }
 
