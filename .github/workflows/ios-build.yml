@@ -11,6 +11,11 @@ on:
       - "project.yml"
       - ".github/workflows/ios-build.yml"
   workflow_dispatch:
+    inputs:
+      print_screenshots:
+        description: Also print small copies of the screenshots in the log
+        type: boolean
+        default: false
 
 jobs:
   build:
@@ -66,6 +71,14 @@ jobs:
         run: |
           xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/tests.xcresult"
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/tests.xcresult" --output-path "$RUNNER_TEMP/screenshots"
+      - name: Print small copies
+        if: always() && inputs.print_screenshots
+        run: |
+          cd "$RUNNER_TEMP/screenshots"
+          jq -r '.[].attachments[] | [.exportedFileName, .suggestedHumanReadableName] | @tsv' manifest.json | while IFS=$'\t' read -r file name; do
+            sips -Z 1100 -s format jpeg -s formatOptions 55 "$file" --out small.jpg >/dev/null
+            echo "IMG $name $(base64 -i small.jpg | tr -d '\n')"
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
