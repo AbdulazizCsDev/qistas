@@ -51,10 +51,17 @@ public struct MonthInput: Sendable {
     public var spending: [DatedMoney]
     public var extraIncome: [DatedMoney]
 
+    /// - Parameter payments: Also the ones from earlier months, to know again what was chosen for them.
     public init(cycle: PayCycle, plan: BudgetPlan, payments: [ObligationPayment] = [], spending: [DatedMoney] = [], extraIncome: [DatedMoney] = []) {
         self.cycle = cycle
         self.plan = plan
-        self.payments = payments.filter { cycle.contains($0.date) }
+        let earlier = payments.filter { $0.date < cycle.start }
+        self.payments = payments.filter { cycle.contains($0.date) }.map { payment in
+            guard (payment.obligationID ?? "").isEmpty else { return payment }
+            var known = payment
+            known.obligationID = ObligationBoard.remembered(payment, from: earlier)
+            return known
+        }
         self.spending = spending.filter { cycle.contains($0.date) }
         self.extraIncome = extraIncome.filter { cycle.contains($0.date) }
         // What was said about an obligation last month says nothing about this one.

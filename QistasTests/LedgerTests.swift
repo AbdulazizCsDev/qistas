@@ -232,4 +232,56 @@ final class LedgerTests: XCTestCase {
         XCTAssertEqual(month(on: date(2026, 12, 26)).board.committed, Money(riyals: 1000))
         XCTAssertEqual(month(on: date(2027, 1, 26)).board.remaining, Money(riyals: 1000), "a new month starts unpaid")
     }
+
+    // MARK: - Correcting which obligation a payment is for
+
+    private func instalment(_ name: String, _ riyals: Int, on day: Date) -> TransactionItem {
+        let item = TransactionItem(date: day, amount: Money(riyals: riyals), kind: .onlinePurchase, bucket: .obligation, category: Categorizer.installments, counterparty: name)
+        context.insert(item)
+        return item
+    }
+
+    /// One provider for two obligations: moving one payment leaves the other where he put it.
+    func testMovingOneInstalmentLeavesTheOthersAlone() throws {
+        startDecember()
+        let internet = ObligationItem(name: "نت", category: Categorizer.installments, amount: Money(riyals: 100), schedule: .monthly)
+        let phone = ObligationItem(name: "جوال", category: Categorizer.installments, amount: Money(riyals: 500), schedule: .monthly)
+        context.insert(internet)
+        context.insert(phone)
+        let day = date(2026, 12, 25)
+        let small = instalment("TABBY", 130, on: day), big = instalment("TABBY", 480, on: day)
+        func left(_ obligation: ObligationItem) -> Money { month(on: day).board.lines.first { $0.id == obligation.stableID }!.remaining }
+
+        _ = Ledger.link(small, to: phone, reach: .everyTime, context: context)
+        _ = Ledger.link(big, to: internet, reach: .everyTime, context: context)
+        XCTAssertEqual(small.obligationID, phone.uid)
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<MerchantRuleItem>()), 0, "an instalment teaches nothing about the provider")
+        XCTAssertTrue(month(on: day).board.lines.contains { $0.isOver })
+
+        let weekBefore = month(on: day).weeks.leftUntilSalary
+        let none = Ledger.setApart(big, context: context)
+        XCTAssertEqual(left(internet), Money(riyals: 100), "the bill is unpaid again")
+        XCTAssertEqual(left(phone), Money(riyals: 370))
+        XCTAssertEqual(month(on: day).weeks.leftUntilSalary, weekBefore - Money(riyals: 100))
+        none.undo()
+        XCTAssertEqual(big.obligationID, internet.uid)
+
+        // Filing it as ordinary spending moves it alone too.
+        Ledger.answer(big, with: option("ملابس"), reach: .everyTime, context: context)
+        XCTAssertEqual(small.obligationID, phone.uid)
+        XCTAssertEqual(small.bucket, .obligation)
+        XCTAssertEqual(left(internet), Money(riyals: 100))
+    }
+
+    /// A shop that is not a provider is still learned, under a word that fits it.
+    func testLinkingAShopTeachesTheObligationAndNotInstalments() {
+        startDecember()
+        let internet = ObligationItem(name: "نت", category: Categorizer.installments, amount: Money(riyals: 100), schedule: .monthly)
+        context.insert(internet)
+        Ledger.ingest(sms: shop("NET CO", "100", "25/12/26 18:40"), receivedAt: date(2026, 12, 25), context: context)
+        _ = Ledger.link(all().last!, to: internet, reach: .everyTime, context: context)
+        Ledger.ingest(sms: shop("NET CO", "105", "26/01/27 18:40"), receivedAt: date(2027, 1, 26), context: context)
+        XCTAssertEqual(Ledger.questions(all()).count, 0)
+        XCTAssertTrue(month(on: date(2027, 1, 27)).board.lines.first { $0.id == internet.stableID }!.isDone)
+    }
 }

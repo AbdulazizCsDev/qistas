@@ -25,13 +25,16 @@ public struct PlannedObligation: Equatable, Sendable {
     public var category: String
     /// What this obligation costs per month (a lump sum is spread over the months it covers).
     public var monthlyAmount: Money
+    /// What one payment of it should be. Only a lump sum pays more than its monthly share.
+    public var onePayment: Money
     public var mark: ObligationMark?
 
-    public init(id: String? = nil, name: String, category: String, monthlyAmount: Money, mark: ObligationMark? = nil) {
+    public init(id: String? = nil, name: String, category: String, monthlyAmount: Money, onePayment: Money? = nil, mark: ObligationMark? = nil) {
         self.id = id ?? name
         self.name = name
         self.category = category
         self.monthlyAmount = monthlyAmount
+        self.onePayment = max(onePayment ?? monthlyAmount, monthlyAmount)
         self.mark = mark
     }
 }
@@ -47,6 +50,18 @@ public struct ObligationPayment: Equatable, Sendable {
     /// The obligation the person chose for it, which wins over any matching.
     public var obligationID: String?
 
+    /// Stands for "none of my obligations" in `obligationID`.
+    public static let belongsToNone = "none"
+
+    /// The person said it is for none of them, so there is nothing left to ask.
+    public var isSetApart: Bool { obligationID == Self.belongsToNone }
+
+    /// Tabby and the like pay for many different things, so neither the category nor the
+    /// shop's name says which obligation a payment is. Only its amount does.
+    public var isInstalment: Bool {
+        LearningKey.normalize(category) == LearningKey.normalize(Categorizer.installments) || Categorizer.isInstalmentProvider(name)
+    }
+
     public init(id: Int, date: Date, amount: Money, category: String, name: String = "", obligationID: String? = nil) {
         self.id = id
         self.date = date
@@ -59,7 +74,7 @@ public struct ObligationPayment: Equatable, Sendable {
 
 /// One obligation this month: what it should cost, what was paid, and what is left.
 public struct ObligationLine: Equatable, Identifiable, Sendable {
-    /// A payment, or the part of it that went here.
+    /// A payment that went here.
     public struct Part: Equatable, Sendable {
         public var payment: Int
         public var amount: Money
@@ -68,6 +83,7 @@ public struct ObligationLine: Equatable, Identifiable, Sendable {
     public var id: String
     public var name: String
     public var planned: Money
+    public var onePayment: Money
     public var mark: ObligationMark.Kind?
     public var parts: [Part] = []
 
@@ -86,6 +102,12 @@ public struct ObligationLine: Equatable, Identifiable, Sendable {
     public var paid: Money { mark == .paid ? max(planned, recorded) : recorded }
     public var isDone: Bool { remaining == .zero }
 
+    /// Paid far more than it costs, which usually means that a payment here is not its own.
+    public var isOver: Bool { planned > .zero && Self.isTooBig(recorded, for: onePayment) }
+
+    /// Prices move a little. Half as much again is something else.
+    public static func isTooBig(_ amount: Money, for expected: Money) -> Bool { amount * 2 > expected * 3 }
+
     /// What this month sets aside for it: paid already, or still to pay.
     public var reserved: Money { paid + remaining }
 }
@@ -102,58 +124,55 @@ public struct ObligationBoard: Equatable, Sendable {
     public var committed: Money { lines.map(\.reserved).sum() + unmatched.map(\.amount).sum() }
 
     public init(obligations: [PlannedObligation], payments: [ObligationPayment]) {
-        lines = obligations.map { ObligationLine(id: $0.id, name: $0.name, planned: $0.monthlyAmount, mark: $0.mark?.kind) }
+        lines = obligations.map { ObligationLine(id: $0.id, name: $0.name, planned: $0.monthlyAmount, onePayment: $0.onePayment, mark: $0.mark?.kind) }
         unmatched = []
 
-        var shared: [(payment: ObligationPayment, candidates: [Int])] = []
+        var guesses: [ObligationPayment] = []
         for payment in payments.sorted(by: { ($0.date, $0.id) < ($1.date, $1.id) }) {
-            if let chosen = obligations.firstIndex(where: { $0.id == payment.obligationID }) {
+            if payment.isSetApart {
+                unmatched.append(payment)
+            } else if let chosen = obligations.firstIndex(where: { $0.id == payment.obligationID }) {
                 give(payment, to: chosen)
-                continue
-            }
-            let candidates = Self.candidates(for: payment, in: obligations)
-            switch candidates.count {
-            case 0: unmatched.append(payment)
-            case 1: give(payment, to: candidates[0])
-            default: shared.append((payment, candidates))
+            } else {
+                guesses.append(payment)
             }
         }
 
-        // Several obligations of one kind, like two installments: tell them apart by the
-        // shop's name, then by the amount, and only then fill them in order.
-        shared.removeAll { payment, candidates in
+        // A guess has to be sure. A wrong one hides a bill that is still unpaid, while a
+        // payment left out is only one question. The exact amount goes first, so that a
+        // likely payment never takes the place of the right one.
+        guesses.removeAll { payment in
+            let equal = Self.candidates(for: payment, in: obligations).filter {
+                lines[$0].parts.isEmpty && Self.sameAmount(payment.amount, obligations[$0].onePayment)
+            }
+            guard let first = equal.first else { return false }
             let name = LearningKey.normalize(payment.name)
-            guard let named = candidates.first(where: { Self.sameName(name, LearningKey.normalize(obligations[$0].name)) }) else { return false }
-            give(payment, to: named)
+            give(payment, to: equal.first { Self.sameName(name, LearningKey.normalize(obligations[$0].name)) } ?? first)
             return true
         }
-        shared.removeAll { payment, candidates in
-            guard let equal = candidates.first(where: { lines[$0].parts.isEmpty && Self.sameAmount(payment.amount, lines[$0].planned) }) else { return false }
-            give(payment, to: equal)
-            return true
-        }
-        for (payment, candidates) in shared {
-            var rest = payment.amount
-            for index in candidates where rest > .zero {
-                let part = min(rest, max(.zero, lines[index].planned - lines[index].recorded))
-                guard part > .zero else { continue }
-                lines[index].parts.append(.init(payment: payment.id, amount: part))
-                rest -= part
+        for payment in guesses {
+            var candidates = Self.candidates(for: payment, in: obligations)
+            if candidates.count > 1 {
+                let name = LearningKey.normalize(payment.name)
+                candidates = candidates.filter { Self.sameName(name, LearningKey.normalize(obligations[$0].name)) }
             }
-            guard rest > .zero else { continue }
-            let last = candidates.last { lines[$0].parts.last?.payment == payment.id } ?? candidates[0]
-            if lines[last].parts.last?.payment == payment.id {
-                lines[last].parts[lines[last].parts.count - 1].amount += rest
+            if !payment.isInstalment, candidates.count == 1, !ObligationLine.isTooBig(payment.amount, for: obligations[candidates[0]].onePayment) {
+                give(payment, to: candidates[0])
             } else {
-                lines[last].parts.append(.init(payment: payment.id, amount: rest))
+                unmatched.append(payment)
             }
         }
+        unmatched.sort { ($0.date, $0.id) < ($1.date, $1.id) }
     }
+
+    /// Unmatched payments nobody has decided about.
+    public var unanswered: [ObligationPayment] { unmatched.filter { !$0.isSetApart } }
 
     /// The one unpaid obligation that costs exactly this much. Worth asking about, because a
     /// payment filed under another word ("إيجار" for "السكن") would be counted twice.
     public func suggestion(for payment: ObligationPayment) -> ObligationLine? {
-        let same = lines.filter { !$0.isDone && $0.parts.isEmpty && Self.sameAmount($0.planned, payment.amount) }
+        guard !payment.isSetApart else { return nil }
+        let same = lines.filter { !$0.isDone && $0.parts.isEmpty && Self.sameAmount($0.onePayment, payment.amount) }
         return same.count == 1 ? same[0] : nil
     }
 
@@ -167,6 +186,17 @@ public struct ObligationBoard: Equatable, Sendable {
         let sameCategory = obligations.indices.filter { LearningKey.normalize(obligations[$0].category) == category }
         guard sameCategory.isEmpty else { return sameCategory }
         return obligations.indices.filter { LearningKey.normalize(obligations[$0].name) == category }
+    }
+
+    /// What the person chose last month for the same payment: the same shop and the same
+    /// amount. That is how an instalment is known after one answer.
+    static func remembered(_ payment: ObligationPayment, from earlier: [ObligationPayment]) -> String? {
+        let name = LearningKey.normalize(payment.name)
+        guard !name.isEmpty else { return nil }
+        return earlier.filter {
+            !($0.obligationID ?? "").isEmpty && $0.date < payment.date
+                && LearningKey.normalize($0.name) == name && sameAmount($0.amount, payment.amount)
+        }.max { $0.date < $1.date }?.obligationID
     }
 
     private static func sameAmount(_ a: Money, _ b: Money) -> Bool { (a - b).magnitude <= ObligationLine.closeEnough }

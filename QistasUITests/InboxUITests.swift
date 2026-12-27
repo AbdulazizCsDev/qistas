@@ -149,6 +149,73 @@ final class InboxUITests: XCTestCase {
         picture("28-afford")
     }
 
+    // MARK: - Correcting a payment
+
+    /// A big instalment sits on a small bill. From that bill's screen it can go to none,
+    /// come back, go to another obligation, or stop being one, and every number follows.
+    func testMovingAWronglyLinkedPayment() {
+        let app = launch("-demoInstalments")
+        let home = app.tabBars.buttons["الرئيسية"]
+        XCTAssertTrue(home.waitForExistence(timeout: 20), "home")
+        home.tap()
+        let internet = app.buttons["obligation-نت"], phone = app.buttons["obligation-جوال"]
+        let payment = app.buttons["payment-480"]
+        XCTAssertTrue(internet.waitForExistence(timeout: 5), "internet")
+        XCTAssertTrue(internet.label.contains("تأكد"), "a payment far above the bill is pointed out: \(internet.label)")
+        XCTAssertTrue(phone.label.contains("500"), "instalments nobody placed do not pay the phone: \(phone.label)")
+        let weekBefore = number(app.staticTexts["weekLeft"].label)
+        picture("40-home-wrong")
+
+        internet.tap()
+        XCTAssertTrue(payment.waitForExistence(timeout: 5), "payment")
+        picture("41-obligation")
+        payment.tap()
+        XCTAssertTrue(app.buttons["link-none"].waitForExistence(timeout: 5), "choices")
+        picture("42-choices")
+
+        app.buttons["link-none"].tap()
+        XCTAssertTrue(app.staticTexts["confirmation"].waitForExistence(timeout: 5), "none")
+        XCTAssertTrue(payment.waitForNonExistence(timeout: 5), "moved away")
+        picture("43-none")
+        app.buttons["تراجع"].tap()
+        XCTAssertTrue(payment.waitForExistence(timeout: 5), "undone")
+
+        payment.tap()
+        XCTAssertTrue(app.buttons["link-جوال"].waitForExistence(timeout: 5), "choices again")
+        app.buttons["link-جوال"].tap()
+        XCTAssertTrue(payment.waitForNonExistence(timeout: 5), "moved to the phone")
+        app.buttons["إغلاق"].tap()
+        XCTAssertTrue(internet.waitForExistence(timeout: 5), "back home")
+        XCTAssertTrue(internet.label.contains("100"), "the internet bill is unpaid again: \(internet.label)")
+        XCTAssertTrue(phone.label.contains("480"), "the phone has it: \(phone.label)")
+        // Only what is really owed is set aside now, so the week has more.
+        XCTAssertGreaterThan(number(app.staticTexts["weekLeft"].label), weekBefore)
+        picture("44-home-right")
+
+        // Too big for the bill: asked first, and nothing moves on cancel.
+        phone.tap()
+        XCTAssertTrue(payment.waitForExistence(timeout: 5), "on the phone")
+        payment.tap()
+        XCTAssertTrue(app.buttons["link-نت"].waitForExistence(timeout: 5), "choices third")
+        app.buttons["link-نت"].tap()
+        XCTAssertTrue(app.buttons["إيه، هذي له"].waitForExistence(timeout: 5), "asked")
+        picture("45-too-big")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+        XCTAssertTrue(app.buttons["إيه، هذي له"].waitForNonExistence(timeout: 5), "cancelled")
+
+        // Not an obligation at all: it becomes ordinary spending.
+        let ordinary = app.buttons["notAnObligation"]
+        for _ in 0..<3 where !ordinary.isHittable { app.swipeUp() }
+        ordinary.tap()
+        XCTAssertTrue(app.buttons["ملابس"].waitForExistence(timeout: 5), "grid")
+        app.buttons["ملابس"].tap()
+        XCTAssertTrue(payment.waitForNonExistence(timeout: 5), "gone from the phone")
+        app.buttons["إغلاق"].tap()
+        XCTAssertTrue(phone.waitForExistence(timeout: 5), "home at the end")
+        XCTAssertTrue(phone.label.contains("500"), "the phone is unpaid: \(phone.label)")
+        picture("46-home-end")
+    }
+
     private func number(_ label: String) -> Int {
         Int(label.filter { $0.isASCII && $0.isNumber }) ?? -1
     }

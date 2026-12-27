@@ -53,19 +53,73 @@ final class ObligationTests: XCTestCase {
         XCTAssertEqual(ObligationBoard(obligations: [due("نادي", 200, "رياضة")], payments: [pay(1, 200, "نادي")]).unmatched, [])
     }
 
-    func testTwoInstallmentsOfOneKind() {
-        let both = [due("تابي", 250, "أقساط"), due("TAMARA", 400, "أقساط")]
-        let byName = ObligationBoard(obligations: both, payments: [pay(1, 390, "أقساط", name: "TAMARA CO")])
-        XCTAssertEqual(line("تابي", byName).remaining, sar(250))
-        XCTAssertEqual(line("TAMARA", byName).recorded, sar(390))
+    /// Instalments go by amount only: one provider pays for many things.
+    func testInstalmentsMatchByAmountOrNotAtAll() {
+        let both = [due("لابتوب", 250, "أقساط"), due("كنبة", 400, "أقساط")]
+        let equal = ObligationBoard(obligations: both, payments: [pay(1, 400, "أقساط", name: "TABBY"), pay(2, 90, "أقساط", name: "TABBY")])
+        XCTAssertTrue(line("كنبة", equal).isDone)
+        XCTAssertEqual(line("لابتوب", equal).remaining, sar(250))
+        XCTAssertEqual(equal.unanswered.map(\.id), [2])
 
-        let byAmount = ObligationBoard(obligations: both, payments: [pay(1, 400, "أقساط", name: "SHOP")])
-        XCTAssertTrue(line("TAMARA", byAmount).isDone)
-        XCTAssertFalse(line("تابي", byAmount).isDone)
+        // The only instalment in the plan does not take every instalment there is.
+        let one = ObligationBoard(obligations: [due("لابتوب", 250, "أقساط")], payments: [pay(1, 600, "أقساط", name: "TAMARA"), pay(2, 90, "أقساط", name: "TAMARA")])
+        XCTAssertEqual(one.remaining, sar(250))
+        XCTAssertEqual(one.unmatched.count, 2)
+        // Also when an earlier answer filed the provider under the obligation's own word.
+        let filed = ObligationBoard(obligations: [due("جوال", 500)], payments: [pay(1, 90, "جوال", name: "TABBY")])
+        XCTAssertEqual(filed.remaining, sar(500))
+    }
 
-        let together = ObligationBoard(obligations: both, payments: [pay(1, 700, "أقساط", name: "SHOP")])
-        XCTAssertEqual(together.remaining, .zero)
-        XCTAssertEqual(together.committed, sar(700))
+    /// The shape he saw: two obligations saved under "أقساط", one small and one big.
+    func testABigPaymentDoesNotHideAnUnpaidBill() {
+        let plan = [due("نت", 100, "أقساط"), due("جوال", 500, "أقساط")]
+        let board = ObligationBoard(obligations: plan, payments: [pay(1, 300, "أقساط", name: "TAMARA"), pay(2, 130, "أقساط", name: "TABBY"), pay(3, 480, "أقساط", name: "TABBY")])
+        XCTAssertEqual(board.remaining, sar(600), "nothing is called paid on a guess")
+        XCTAssertEqual(board.unanswered.count, 3)
+
+        // Linked wrongly by hand: it counts, and it is pointed out.
+        let wrong = ObligationBoard(obligations: plan, payments: [pay(3, 480, "أقساط", name: "TABBY", to: "نت")])
+        XCTAssertTrue(line("نت", wrong).isOver)
+        XCTAssertFalse(line("جوال", wrong).isOver)
+
+        // Said to be for none: every bill is unpaid again, and it is not asked about.
+        let none = ObligationBoard(obligations: plan, payments: [pay(3, 480, "أقساط", name: "TABBY", to: ObligationPayment.belongsToNone)])
+        XCTAssertEqual(none.remaining, sar(600))
+        XCTAssertEqual(none.committed, sar(1080))
+        XCTAssertEqual(none.unanswered, [])
+    }
+
+    func testAPaymentFarAboveTheOnlyObligationOfItsKindIsAskedAbout() {
+        XCTAssertEqual(ObligationBoard(obligations: [due("نت", 100)], payments: [pay(1, 480, "نت")]).remaining, sar(100))
+        XCTAssertTrue(ObligationBoard(obligations: [due("نت", 100)], payments: [pay(1, 115, "نت")]).lines[0].isDone, "a small rise is fine")
+        // A yearly payment is not too big for its monthly share.
+        let yearly = PlannedObligation(name: "تأمين", category: "تأمين", monthlyAmount: sar(100), onePayment: sar(1200))
+        let paid = ObligationBoard(obligations: [yearly], payments: [pay(1, 1200, "تأمين")])
+        XCTAssertTrue(paid.lines[0].isDone)
+        XCTAssertFalse(paid.lines[0].isOver)
+    }
+
+    func testSubscriptionsOfOneKindGoByAmountThenName() {
+        let both = [due("NETFLIX", 60, "اشتراكات"), due("نادي", 200, "اشتراكات")]
+        let board = ObligationBoard(obligations: both, payments: [pay(1, 65, "اشتراكات", name: "NETFLIX COM"), pay(2, 200, "اشتراكات", name: "GYM"), pay(3, 30, "اشتراكات", name: "OTHER")])
+        XCTAssertEqual(line("NETFLIX", board).recorded, sar(65))
+        XCTAssertEqual(line("نادي", board).recorded, sar(200))
+        XCTAssertEqual(board.unanswered.map(\.id), [3])
+    }
+
+    /// Answered once, the same instalment is known next month, and another amount is not.
+    func testTheSameInstalmentIsKnownNextMonth() {
+        let start = day.addingTimeInterval(86_400)
+        let cycle = PayCycle(start: start, end: start.addingTimeInterval(30 * 86_400))
+        let plan = BudgetPlan(salary: sar(5000), savingsTarget: .zero, obligations: [due("جوال", 500)])
+        func now(_ id: Int, _ riyals: Int, _ name: String) -> ObligationPayment {
+            ObligationPayment(id: id, date: start.addingTimeInterval(3600), amount: sar(riyals), category: "أقساط", name: name, obligationID: "")
+        }
+        let earlier = [pay(1, 130, "أقساط", name: "TABBY", to: "جوال"), pay(2, 480, "أقساط", name: "TABBY", to: ObligationPayment.belongsToNone)]
+        let board = MonthInput(cycle: cycle, plan: plan, payments: earlier + [now(3, 130, "TABBY"), now(4, 480, "TABBY"), now(5, 130, "TAMARA")]).board
+        XCTAssertEqual(board.lines[0].parts.map(\.payment), [3])
+        XCTAssertEqual(board.unmatched.map(\.id), [4, 5])
+        XCTAssertEqual(board.unanswered.map(\.id), [5])
     }
 
     func testMarks() {

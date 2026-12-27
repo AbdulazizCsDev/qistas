@@ -39,7 +39,7 @@ enum Ledger {
             salary: Money(halalas: settings.salaryHalalas),
             savingsTarget: Money(halalas: settings.savingsTargetHalalas),
             obligations: obligations.map {
-                PlannedObligation(id: $0.stableID, name: $0.name, category: $0.category, monthlyAmount: $0.monthlyShare, mark: $0.mark)
+                PlannedObligation(id: $0.stableID, name: $0.name, category: $0.category, monthlyAmount: $0.monthlyShare, onePayment: $0.amount, mark: $0.mark)
             }
         )
     }
@@ -54,8 +54,10 @@ enum Ledger {
         var payments: [ObligationPayment] = []
         var spending: [DatedMoney] = []
         var extraIncome: [DatedMoney] = []
-        for (index, transaction) in transactions.enumerated() where cycle.contains(transaction.date) {
+        for (index, transaction) in transactions.enumerated() {
             let total = transaction.total
+            // Fixed payments of earlier months tell what this month's are for.
+            guard cycle.contains(transaction.date) || (transaction.bucket == .obligation && transaction.date < cycle.start) else { continue }
             switch transaction.bucket {
             case .obligation:
                 payments.append(ObligationPayment(
@@ -144,8 +146,10 @@ enum Ledger {
     /// A recorded payment of exactly what this unpaid obligation costs, filed as something else.
     static func likelyPayment(for line: ObligationLine, in month: Month, transactions: [TransactionItem]) -> TransactionItem? {
         // Small round prices repeat too often to mean anything.
-        guard line.mark == nil, line.parts.isEmpty, line.planned >= Money(riyals: 50) else { return nil }
-        return payable(in: month, transactions: transactions).first { ($0.total - line.planned).magnitude <= Money(riyals: 1) }
+        guard line.mark == nil, line.parts.isEmpty, line.onePayment >= Money(riyals: 50) else { return nil }
+        return payable(in: month, transactions: transactions).first {
+            ($0.total - line.onePayment).magnitude <= Money(riyals: 1) && $0.obligationID != ObligationPayment.belongsToNone
+        }
     }
 
     /// Payments of this month that no obligation in the plan has.
@@ -160,10 +164,29 @@ enum Ledger {
     /// Counts a payment toward one obligation, whatever it was filed as.
     static func link(_ item: TransactionItem, to obligation: ObligationItem, reach: AnswerReach, context: ModelContext) -> Answered {
         if obligation.uid.isEmpty { obligation.uid = UUID().uuidString }
-        let option = AnswerOption(obligation.name, category: obligation.category, .obligation)
-        let answered = answer(item, with: option, reach: reach, context: context)
-        item.obligationID = obligation.uid
+        return choose(obligation.uid, for: item, title: obligation.name, category: linkCategory(item, obligation), reach: reach, context: context)
+    }
+
+    /// Takes a payment off every obligation. It still counts, on its own.
+    static func setApart(_ item: TransactionItem, context: ModelContext) -> Answered {
+        choose(ObligationPayment.belongsToNone, for: item, title: "مو لأي التزام", category: item.category, reach: .justThis, context: context)
+    }
+
+    private static func choose(
+        _ id: String, for item: TransactionItem, title: String, category: String, reach: AnswerReach, context: ModelContext
+    ) -> Answered {
+        // One instalment says nothing about the next one from the same provider.
+        let reach = item.isInstalment ? .justThis : reach
+        let answered = answer(item, with: AnswerOption(title, category: category, .obligation), reach: reach, context: context)
+        item.obligationID = id
         return answered
+    }
+
+    /// The word a linked payment is filed and learned under. Shops must not learn "أقساط"
+    /// from an obligation that was only saved under it, and an instalment keeps its own word.
+    private static func linkCategory(_ item: TransactionItem, _ obligation: ObligationItem) -> String {
+        if item.isInstalment { return Categorizer.installments }
+        return obligation.category == Categorizer.installments ? obligation.name : obligation.category
     }
 
     static func mark(_ obligation: ObligationItem, _ kind: ObligationMark.Kind?, now: Date = Date()) {
@@ -320,7 +343,8 @@ enum Ledger {
             category: item.category,
             bucket: item.bucket,
             needsAnswer: item.needsReview,
-            hasAmount: item.kind != .unknown || item.amountHalalas > 0
+            hasAmount: item.kind != .unknown || item.amountHalalas > 0,
+            isSetApart: !item.obligationID.isEmpty
         )
     }
 

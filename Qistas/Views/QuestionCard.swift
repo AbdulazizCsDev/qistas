@@ -276,9 +276,7 @@ struct OtherAnswerView: View {
 struct MessageDetailView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
-    @Query private var settingsList: [PlanSettings]
     @Query(sort: \ObligationItem.createdAt) private var obligations: [ObligationItem]
-    @Query(sort: \TransactionItem.date, order: .reverse) private var transactions: [TransactionItem]
     let item: TransactionItem
     let onAnswered: (Ledger.Answered) -> Void
     @State private var changeAll: Bool
@@ -286,7 +284,8 @@ struct MessageDetailView: View {
     init(item: TransactionItem, onAnswered: @escaping (Ledger.Answered) -> Void) {
         self.item = item
         self.onAnswered = onAnswered
-        _changeAll = State(initialValue: item.learningKey.map { !$0.isPerson } ?? false)
+        // One provider's instalments are for different things, so each is changed alone.
+        _changeAll = State(initialValue: !item.isInstalment && item.learningKey.map { !$0.isPerson } ?? false)
     }
 
     /// Declined payments are not money, and a salary is a salary.
@@ -305,24 +304,9 @@ struct MessageDetailView: View {
                     LabeledContent("مرتّبة كـ", value: item.category)
                 }
                 if canChange, item.bucket == .obligation, !obligations.isEmpty {
-                    Section("لأي التزام؟") {
-                        let current = currentObligation
-                        ForEach(obligations) { obligation in
-                            Button { link(to: obligation) } label: {
-                                HStack {
-                                    Text(obligation.name)
-                                    Spacer()
-                                    if obligation.stableID == current {
-                                        Image(systemName: "checkmark").foregroundStyle(.tint)
-                                    }
-                                    Text(obligation.monthlyShare.wholeText).monospacedDigit().foregroundStyle(.secondary)
-                                }
-                                .contentShape(Rectangle())
-                            }
-                            .foregroundStyle(.primary)
-                            .accessibilityAddTraits(obligation.stableID == current ? .isSelected : [])
-                            .accessibilityIdentifier("link-\(obligation.name)")
-                        }
+                    ObligationChoices(item: item) { result in
+                        dismiss()
+                        onAnswered(result)
                     }
                 }
                 if canChange {
@@ -355,23 +339,6 @@ struct MessageDetailView: View {
 
     private var everyTimeTitle: String {
         item.counterparty.isEmpty ? "لكل الرسايل اللي مثلها" : "لكل عمليات «\(item.counterparty)»"
-    }
-
-    /// The obligation this payment counts toward now, in the month it was made.
-    private var currentObligation: String? {
-        guard let settings = settingsList.first, let index = transactions.firstIndex(of: item) else { return nil }
-        let salaries = Ledger.salaries(transactions, settings: settings)
-        let board = Ledger.input(
-            transactions: transactions, cycle: salaries.cycle(containing: item.date),
-            plan: Ledger.plan(settings: settings, obligations: obligations), salaries: salaries
-        ).board
-        return board.lines.first { $0.parts.contains { $0.payment == index } }?.id
-    }
-
-    private func link(to obligation: ObligationItem) {
-        let result = Ledger.link(item, to: obligation, reach: changeAll ? .everyTime : .justThis, context: context)
-        dismiss()
-        onAnswered(result)
     }
 
     private func change(_ option: AnswerOption) {

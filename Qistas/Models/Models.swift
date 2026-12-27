@@ -143,7 +143,8 @@ final class TransactionItem {
     var rawText: String = ""
     var needsReview: Bool = false
     var createdAt: Date = Date()
-    /// The obligation the person chose for this payment, by its `uid`.
+    /// The obligation the person chose for this payment, by its `uid`, or
+    /// `ObligationPayment.belongsToNone`. Empty when nothing was chosen.
     var obligationID: String = ""
 
     init(date: Date, amount: Money, kind: TransactionKind, bucket: Bucket, category: String, counterparty: String) {
@@ -186,6 +187,8 @@ final class TransactionItem {
     var learningKey: LearningKey? {
         LearningKey(kind: kind, counterparty: counterparty, rawText: rawText)
     }
+
+    var isInstalment: Bool { category == Categorizer.installments || Categorizer.isInstalmentProvider(counterparty) }
 
     var title: String {
         if !counterparty.isEmpty { return counterparty }

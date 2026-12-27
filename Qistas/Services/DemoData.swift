@@ -16,6 +16,7 @@ enum DemoData {
     @MainActor
     static func fill(_ context: ModelContext) {
         if mode == "-demoWeeks" { fillWeeks(context) }
+        if mode == "-demoInstalments" { fillInstalments(context) }
         guard mode == "-demo", ((try? context.fetchCount(FetchDescriptor<TransactionItem>())) ?? 0) == 0 else { return }
         let calendar = Calendar.riyadh
         func stamp(_ hoursAgo: Int, yearFirst: Bool = false) -> String {
@@ -43,6 +44,29 @@ enum DemoData {
         ]
         // The ones with no date of their own go after the rest.
         for message in messages { Ledger.ingest(sms: message, receivedAt: Date().addingTimeInterval(-3600 * 5), context: context) }
+    }
+
+    /// Two obligations saved under "أقساط", with instalments of one provider for both, and
+    /// the big one linked to the small bill.
+    @MainActor
+    private static func fillInstalments(_ context: ModelContext) {
+        guard ((try? context.fetchCount(FetchDescriptor<ObligationItem>())) ?? 0) == 0 else { return }
+        let settings = Ledger.settings(in: context)
+        let today = Calendar.riyadh.startOfDay(for: Date())
+        settings.payday = Calendar.riyadh.component(.day, from: today)
+        settings.salaryHalalas = 500_000
+        let internet = ObligationItem(name: "نت", category: Categorizer.installments, amount: Money(riyals: 100), schedule: .monthly)
+        context.insert(internet)
+        context.insert(ObligationItem(name: "جوال", category: Categorizer.installments, amount: Money(riyals: 500), schedule: .monthly))
+        for (name, riyals) in [("TAMARA", 300), ("TABBY", 130), ("TABBY", 480)] {
+            let item = TransactionItem(
+                date: today.addingTimeInterval(Double(riyals)), amount: Money(riyals: riyals), kind: .onlinePurchase,
+                bucket: .obligation, category: Categorizer.installments, counterparty: name
+            )
+            if riyals == 480 { item.obligationID = internet.uid }
+            context.insert(item)
+        }
+        try? context.save()
     }
 
     /// Twelve days into a salary month: a week that just finished with money left, and

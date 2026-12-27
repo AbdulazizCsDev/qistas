@@ -127,6 +127,12 @@ public struct Categorizer: Sendable {
         MerchantRule(keyword: "OTHAIM", category: "بقالة", bucket: .daily),
     ]
 
+    /// Whether a shop's name is one that splits other shops' prices, like Tabby.
+    public static func isInstalmentProvider(_ name: String) -> Bool {
+        let name = name.uppercased()
+        return builtInRules.contains { $0.category == installments && name.contains($0.keyword) }
+    }
+
     public func categorize(_ message: BankMessage) -> Categorization {
         switch message.kind {
         case .salary:

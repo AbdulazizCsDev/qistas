@@ -10,14 +10,17 @@ public struct InboxItem<ID: Hashable & Sendable>: Identifiable, Sendable {
     /// False for an unreadable message whose amount is still unknown. It has to be asked
     /// about even when its wording is familiar.
     public var hasAmount: Bool
+    /// The person chose something for this one alone, so an answer about another never moves it.
+    public var isSetApart: Bool
 
-    public init(id: ID, key: LearningKey?, category: String, bucket: Bucket, needsAnswer: Bool, hasAmount: Bool = true) {
+    public init(id: ID, key: LearningKey?, category: String, bucket: Bucket, needsAnswer: Bool, hasAmount: Bool = true, isSetApart: Bool = false) {
         self.id = id
         self.key = key
         self.category = category
         self.bucket = bucket
         self.needsAnswer = needsAnswer
         self.hasAmount = hasAmount
+        self.isSetApart = isSetApart
     }
 }
 
@@ -70,7 +73,7 @@ public enum InboxLearner {
 
         let rule = MerchantRule(keyword: key.name, category: category, bucket: bucket, scope: key.scope)
         let followers = items.filter { item in
-            guard item.id != id, item.hasAmount, let other = item.key, rule.matches(other) else { return false }
+            guard item.id != id, item.hasAmount, !item.isSetApart, let other = item.key, rule.matches(other) else { return false }
             if item.needsAnswer { return true }
             return !target.needsAnswer && item.category == target.category && item.bucket == target.bucket
         }
