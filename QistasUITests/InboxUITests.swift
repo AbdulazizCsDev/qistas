@@ -147,6 +147,7 @@ final class InboxUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "ياخذ من الأسابيع الجاية")).firstMatch.waitForExistence(timeout: 5))
         XCTAssertEqual(number(price.value as? String ?? ""), left + 100)
         picture("28-afford")
+        XCTAssertGreaterThan(darkPixels(price), 60, "what was typed can be seen")
     }
 
     // MARK: - Correcting a payment
@@ -214,6 +215,18 @@ final class InboxUITests: XCTestCase {
         XCTAssertTrue(phone.waitForExistence(timeout: 5), "home at the end")
         XCTAssertTrue(phone.label.contains("500"), "the phone is unpaid: \(phone.label)")
         picture("46-home-end")
+    }
+
+    /// How much of an element is drawn in text color. A field can hold a value and show none.
+    private func darkPixels(_ element: XCUIElement) -> Int {
+        guard let image = element.screenshot().image.cgImage else { return 0 }
+        var pixels = [UInt8](repeating: 255, count: image.width * image.height)
+        guard let context = CGContext(
+            data: &pixels, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width,
+            space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
+        ) else { return 0 }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return pixels.filter { $0 < 80 }.count
     }
 
     private func number(_ label: String) -> Int {

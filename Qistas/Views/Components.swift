@@ -40,6 +40,9 @@ struct RiyalField: View {
                     .multilineTextAlignment(.leading)
                     .monospacedDigit()
                     .frame(maxWidth: 140)
+                    // Numbers run left to right. In a right-to-left field, what is typed was
+                    // scrolled out of sight until the field was left.
+                    .environment(\.layoutDirection, .leftToRight)
                     .focused($focused)
                     .onChange(of: text) { _, newText in
                         let parsed = newText.isEmpty ? 0 : Money(userInput: newText)?.halalas
