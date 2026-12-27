@@ -26,7 +26,7 @@ struct WeekCard: View {
                     .accessibilityIdentifier("weekLeft")
                 Text(caption(week))
                     .font(.subheadline)
-                    .foregroundStyle(week.left.isNegative ? .orange : .secondary)
+                    .foregroundStyle(week.left.isNegative ? .primary : .secondary)
                     .multilineTextAlignment(.center)
 
                 if !week.left.isNegative {

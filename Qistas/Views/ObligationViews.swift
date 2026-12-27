@@ -49,15 +49,14 @@ struct ObligationsCard: View {
             let likely = Ledger.likelyPayment(for: line, in: month, transactions: transactions)
             Button { onOpen(item) } label: {
                 HStack(spacing: 10) {
-                    Image(systemName: line.isDone ? "checkmark.circle.fill" : line.paid > .zero ? "circle.lefthalf.filled" : "circle")
-                        .foregroundStyle(line.isDone ? .green : .secondary)
+                    Image(systemName: line.isDone ? "checkmark.circle.fill" : likely != nil ? "questionmark.circle" : line.paid > .zero ? "circle.lefthalf.filled" : "circle")
+                        .foregroundStyle(line.isDone ? .green : likely != nil ? .orange : .secondary)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(line.name).foregroundStyle(line.isDone ? .secondary : .primary)
                         if likely != nil {
                             Text("فيه دفعة بنفس المبلغ، هي؟")
-                                .font(.caption)
-                                .foregroundStyle(.orange)
+                                .font(.caption.weight(.semibold))
                         } else if !line.isDone, line.paid > .zero {
                             Text("دفعت \(line.paid.wholeFormatted) من \(line.planned.wholeText)")
                                 .font(.caption)
@@ -148,11 +147,19 @@ struct ObligationSheet: View {
             .sheet(isPresented: $choosing) { ChoosePaymentView(obligation: obligation) }
             .sheet(item: $opened) { MessageDetailView(item: $0) { _ in } }
         }
-        .presentationDetents([.medium, .large])
     }
 
     @ViewBuilder
     private func content(_ line: ObligationLine, _ month: Ledger.Month) -> some View {
+        if let likely = Ledger.likelyPayment(for: line, in: month, transactions: transactions) {
+            Section("هي هذي؟") {
+                TransactionRow(item: likely)
+                Button("إيه، هذي دفعة \(obligation.name)") {
+                    withAnimation { _ = Ledger.link(likely, to: obligation, reach: .justThis, context: context) }
+                }
+            }
+        }
+
         Section {
             LabeledContent("هالشهر", value: line.planned.wholeText)
             LabeledContent("دفعت", value: line.paid.wholeText)
@@ -165,15 +172,6 @@ struct ObligationSheet: View {
             }
         }
         .monospacedDigit()
-
-        if let likely = Ledger.likelyPayment(for: line, in: month, transactions: transactions) {
-            Section("هي هذي؟") {
-                TransactionRow(item: likely)
-                Button("إيه، هذي دفعة \(obligation.name)") {
-                    withAnimation { _ = Ledger.link(likely, to: obligation, reach: .justThis, context: context) }
-                }
-            }
-        }
 
         if !line.parts.isEmpty {
             Section {

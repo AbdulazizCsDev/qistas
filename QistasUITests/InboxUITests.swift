@@ -114,8 +114,8 @@ final class InboxUITests: XCTestCase {
         picture("24-obligations")
         gym.tap()
         let yes = app.buttons["إيه، هذي دفعة النادي"]
-        XCTAssertTrue(yes.waitForExistence(timeout: 5), "step 10")
         picture("25-obligation")
+        XCTAssertTrue(yes.waitForExistence(timeout: 5), "step 10")
         yes.tap()
         XCTAssertTrue(yes.waitForNonExistence(timeout: 5), "step 11")
         picture("26-linked")
@@ -141,8 +141,11 @@ final class InboxUITests: XCTestCase {
         let price = app.textFields["0"].firstMatch
         XCTAssertTrue(price.waitForExistence(timeout: 5))
         price.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 1)
         price.typeText(String(left + 100))
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "ياخذ من الأسابيع الجاية")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(number(price.value as? String ?? ""), left + 100)
         picture("28-afford")
     }
 

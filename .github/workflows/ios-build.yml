@@ -75,7 +75,7 @@ jobs:
         if: always() && inputs.print_screenshots
         run: |
           cd "$RUNNER_TEMP/screenshots"
-          jq -r '.[].attachments[] | [.exportedFileName, .suggestedHumanReadableName] | @tsv' manifest.json | while IFS=$'\t' read -r file name; do
+          jq -r '.[].attachments[] | select(.exportedFileName | endswith(".png")) | [.exportedFileName, .suggestedHumanReadableName] | @tsv' manifest.json | while IFS=$'\t' read -r file name; do
             sips -Z 1100 -s format jpeg -s formatOptions 55 "$file" --out small.jpg >/dev/null
             echo "IMG $name $(base64 -i small.jpg | tr -d '\n')"
           done
