@@ -76,11 +76,11 @@ final class InboxUITests: XCTestCase {
     func testWeekLeftoverAndObligations() {
         let app = launch("-demoWeeks")
         let home = app.tabBars.buttons["الرئيسية"]
-        XCTAssertTrue(home.waitForExistence(timeout: 20))
+        XCTAssertTrue(home.waitForExistence(timeout: 20), "step 1")
         home.tap()
 
         let question = app.staticTexts["leftoverQuestion"]
-        XCTAssertTrue(question.waitForExistence(timeout: 5))
+        XCTAssertTrue(question.waitForExistence(timeout: 5), "step 2")
         let week = app.staticTexts["weekLeft"]
         let before = number(week.label)
         let leftover = number(question.label)
@@ -89,44 +89,44 @@ final class InboxUITests: XCTestCase {
 
         // To savings: this week stays the same. Undone, then to this week: exactly that much more.
         app.buttons["للادخار"].tap()
-        XCTAssertTrue(app.staticTexts["confirmation"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["confirmation"].waitForExistence(timeout: 5), "step 3")
         XCTAssertFalse(question.exists)
         XCTAssertEqual(number(week.label), before)
         picture("21-to-savings")
         app.buttons["تراجع"].tap()
-        XCTAssertTrue(question.waitForExistence(timeout: 5))
+        XCTAssertTrue(question.waitForExistence(timeout: 5), "step 4")
         app.buttons["زيدها على هالأسبوع"].tap()
-        XCTAssertTrue(question.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(question.waitForNonExistence(timeout: 5), "step 5")
         XCTAssertLessThanOrEqual(abs(number(week.label) - before - leftover), 1)
-        XCTAssertTrue(app.staticTexts["confirmation"].waitForNonExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["confirmation"].waitForNonExistence(timeout: 15), "step 6")
         picture("22-home")
 
         app.buttons["كل أسابيع الشهر"].tap()
-        XCTAssertTrue(app.staticTexts["من وين جا المبلغ؟"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["من وين جا المبلغ؟"].waitForExistence(timeout: 5), "step 7")
         picture("23-weeks")
         app.buttons["إغلاق"].tap()
 
         // The gym was paid under another word. One tap stops it from counting twice.
         app.swipeUp()
         let gym = app.buttons["obligation-النادي"]
-        XCTAssertTrue(gym.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["unmatched"].exists)
+        XCTAssertTrue(gym.waitForExistence(timeout: 5), "step 8")
+        XCTAssertTrue(app.buttons["unmatched"].exists, "step 9")
         picture("24-obligations")
         gym.tap()
         let yes = app.buttons["إيه، هذي دفعة النادي"]
-        XCTAssertTrue(yes.waitForExistence(timeout: 5))
+        XCTAssertTrue(yes.waitForExistence(timeout: 5), "step 10")
         picture("25-obligation")
         yes.tap()
-        XCTAssertTrue(yes.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(yes.waitForNonExistence(timeout: 5), "step 11")
         picture("26-linked")
         app.buttons["إغلاق"].tap()
-        XCTAssertTrue(app.buttons["unmatched"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["unmatched"].waitForNonExistence(timeout: 5), "step 12")
 
         app.buttons["obligation-النت"].tap()
         app.buttons["دفعته، وما له رسالة"].tap()
-        XCTAssertTrue(app.buttons["تراجع، ما دفعته كامل للحين"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["تراجع، ما دفعته كامل للحين"].waitForExistence(timeout: 5), "step 13")
         app.buttons["إغلاق"].tap()
-        XCTAssertTrue(app.buttons["obligation-النت"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["obligation-النت"].waitForExistence(timeout: 5), "step 14")
         picture("27-obligations-after")
     }
 
