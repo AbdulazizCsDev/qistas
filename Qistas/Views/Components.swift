@@ -37,12 +37,12 @@ struct RiyalField: View {
                 Spacer()
                 TextField("0", text: $text)
                     .keyboardType(.decimalPad)
-                    .multilineTextAlignment(.leading)
+                    // In a right-to-left field with a number pad, iOS draws nothing while
+                    // typing unless the text is aligned to the trailing side.
+                    .multilineTextAlignment(.trailing)
                     .monospacedDigit()
                     .frame(maxWidth: 140)
-                    // Numbers run left to right. In a right-to-left field, what is typed was
-                    // scrolled out of sight until the field was left.
-                    .environment(\.layoutDirection, .leftToRight)
+                    .accessibilityIdentifier("amount-\(title)")
                     .focused($focused)
                     .onChange(of: text) { _, newText in
                         let parsed = newText.isEmpty ? 0 : Money(userInput: newText)?.halalas

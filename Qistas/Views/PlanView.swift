@@ -177,16 +177,27 @@ struct AccountsSection: View {
 
     var body: some View {
         Section {
-            TextField("آخر أرقام الحساب الأساسي", text: $settings.mainAccount)
-                .keyboardType(.numberPad)
-                .keyboardDoneButton()
-            TextField("آخر أرقام حساب الادخار", text: $settings.savingsAccount)
-                .keyboardType(.numberPad)
-                .keyboardDoneButton()
+            digits("آخر أرقام الحساب الأساسي", $settings.mainAccount)
+                .accessibilityIdentifier("mainAccount")
+            digits("آخر أرقام حساب الادخار", $settings.savingsAccount)
+                .accessibilityIdentifier("savingsAccount")
         } header: {
             Text("الحسابات (اختياري)")
         } footer: {
             Text("آخر 4 أرقام تكفي. عشان يعرف قسطاس التحويلات بين حساباتك، ويحسب كم سحبت من الادخار.")
+        }
+    }
+
+    /// The title stays beside the field, and the digits are trailing for the same reason as
+    /// in `RiyalField`.
+    private func digits(_ title: String, _ text: Binding<String>) -> some View {
+        HStack {
+            Text(title)
+            TextField("0000", text: text)
+                .keyboardType(.numberPad)
+                .multilineTextAlignment(.trailing)
+                .monospacedDigit()
+                .keyboardDoneButton()
         }
     }
 }

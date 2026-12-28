@@ -286,6 +286,44 @@ final class InboxUITests: XCTestCase {
 
     // MARK: - Correcting a payment
 
+    /// Digits can be seen while they are typed, not only after the field is left.
+    func testTypedDigitsAreDrawn() {
+        let app = launch("-demoWeeks")
+        let plan = app.tabBars.buttons["الخطة"]
+        XCTAssertTrue(plan.waitForExistence(timeout: 20), "plan")
+        plan.tap()
+        for (name, typed) in [("amount-الادخار", "75"), ("mainAccount", "4321")] {
+            let field = app.textFields[name]
+            for _ in 0..<6 where !(field.exists && field.isHittable) { app.swipeUp() }
+            XCTAssertTrue(field.waitForExistence(timeout: 5), name)
+            field.tap()
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "keyboard for \(name)")
+            Thread.sleep(forTimeInterval: 1)
+            field.typeText(typed)
+            Thread.sleep(forTimeInterval: 1)
+            XCTAssertTrue((field.value as? String ?? "").contains(typed), "\(name) has \(field.value ?? "")")
+            picture("50-" + name)
+            XCTAssertGreaterThan(ink(field), 200, "\(name) shows what was typed")
+            app.buttons["تم"].firstMatch.tap()
+        }
+    }
+
+    /// How many pixels of an element differ clearly from its background. The cursor alone is
+    /// far fewer than one digit.
+    private func ink(_ element: XCUIElement) -> Int {
+        guard let image = element.screenshot().image.cgImage else { return 0 }
+        var pixels = [UInt8](repeating: 0, count: image.width * image.height)
+        guard let context = CGContext(
+            data: &pixels, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width,
+            space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
+        ) else { return 0 }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        var counts = [Int](repeating: 0, count: 256)
+        for pixel in pixels { counts[Int(pixel)] += 1 }
+        let background = counts.firstIndex(of: counts.max()!)!
+        return pixels.filter { abs(Int($0) - background) > 130 }.count
+    }
+
     /// A big instalment sits on a small bill. From that bill's screen it can go to none,
     /// come back, go to another obligation, or stop being one, and every number follows.
     func testMovingAWronglyLinkedPayment() {
