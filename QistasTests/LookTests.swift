@@ -26,7 +26,7 @@ final class LookTests: XCTestCase {
     func testWordsFindTheirPicture() {
         for (word, symbol) in [
             ("النت", "wifi"), ("نت", "wifi"), ("بنت خالتي", "bag.fill"), ("السكن", "house.fill"), ("إيجار الشقة", "house.fill"),
-            ("قسط الجوال", "iphone"), ("توصيل أكل", "takeoutbag.and.cup.and.straw.fill"), ("مطاعم", "fork.knife"), ("النادي", "dumbbell.fill"),
+            ("قسط الجوال", "iphone"), ("فاتورة الجوال", "phone.fill"), ("توصيل أكل", "takeoutbag.and.cup.and.straw.fill"), ("مطاعم", "fork.knife"), ("النادي", "dumbbell.fill"),
             ("شحن برق", "bolt.fill"), ("غسيل سيارة", "car.fill"), ("أقساط", "creditcard.fill"), ("شي غريب", "bag.fill"),
         ] {
             XCTAssertEqual(Symbols.symbol(word), symbol, word)

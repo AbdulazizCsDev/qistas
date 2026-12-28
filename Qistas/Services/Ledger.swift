@@ -62,7 +62,7 @@ enum Ledger {
         var payments: [ObligationPayment] = []
         var spending: [DatedMoney] = []
         var extraIncome: [DatedMoney] = []
-        for (index, transaction) in transactions.enumerated() {
+        for (index, transaction) in transactions.enumerated() where transaction !== ignoring {
             let total = transaction.total
             // Fixed payments of earlier months tell what this month's are for.
             guard cycle.contains(transaction.date) || (transaction.bucket == .obligation && transaction.date < cycle.start) else { continue }

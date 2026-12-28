@@ -52,8 +52,9 @@ struct AffordView: View {
                 words.foregroundStyle(.white)
             }
             .mask { Level(part: part) }
-            .accessibilityHidden(true)
         }
+        // The words are drawn twice, and read once.
+        .accessibilityRepresentation { words }
         .clipShape(RoundedRectangle(cornerRadius: 32))
         .frame(maxWidth: .infinity, minHeight: 250, maxHeight: .infinity)
         .shadow(color: .black.opacity(0.08), radius: 10, y: 4)

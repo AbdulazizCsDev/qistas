@@ -186,9 +186,10 @@ struct DashboardView: View {
             if week.left > .zero {
                 WeekRoom(week: week).padding(.horizontal, 16)
             }
+            Spacer(minLength: 4)
             Text(isOver ? "صرفت زيادة على هالأسبوع" : "باقي لك لين \(Day.weekday(month.weeks.current?.end ?? AppClock.now, back: 1))")
                 .font(.app(size: 17.5, .medium))
-                .padding(.top, 20)
+                .padding(.top, 16)
             MoneyText(week.left.magnitude, size: week.left.magnitude >= Money(riyals: 1000) ? 68 : 86, weight: .bold)
                 .accessibilityIdentifier(isOver ? "weekOver" : "weekLeft")
                 .padding(.top, -6)
@@ -199,6 +200,7 @@ struct DashboardView: View {
                     .padding(.horizontal, 24)
                     .padding(.bottom, 10)
             }
+            Spacer(minLength: 4)
             Button { sheet = .afford } label: {
                 Label("أقدر أشتريه؟", systemImage: "tag.fill")
             }
@@ -260,7 +262,7 @@ struct WeekDrops: View {
             ForEach(week.days) { day in
                 Button { onOpen(day) } label: { column(day, share: Double(day.spent.magnitude.halalas) / Double(most)) }
                     .buttonStyle(.plain)
-                    .disabled(day.spent == .zero && icon(day) == nil)
+                    .allowsHitTesting(day.spent != .zero || icon(day) != nil)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(label(day))
                     .accessibilityAddTraits(.isButton)

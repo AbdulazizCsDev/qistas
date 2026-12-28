@@ -180,11 +180,11 @@ private struct Jar: View {
     }
 
     private var jar: some View {
-        let symbol = Image(systemName: Symbols.symbol(line.name, item.category, fallback: "calendar")).font(.system(size: 32, weight: .medium))
+        let symbol = Image(systemName: Symbols.symbol(line.name, item.category, fallback: "calendar")).font(.system(size: 32, weight: .medium)).symbolRenderingMode(.monochrome)
         return VStack(spacing: -4) {
             RoundedRectangle(cornerRadius: 5).fill(Water.obligation).frame(height: 14).padding(.horizontal, 12)
             RoundedRectangle(cornerRadius: 24)
-                .fill(Water.drop)
+                .fill(Water.drop.shadow(.drop(color: .black.opacity(0.08), radius: 7, y: 3)))
                 .overlay {
                     ZStack {
                         symbol.foregroundStyle(Water.obligation)
@@ -199,7 +199,6 @@ private struct Jar: View {
                     .padding(4)
                 }
                 .frame(height: 108)
-                .shadow(color: .black.opacity(0.08), radius: 7, y: 3)
         }
         .overlay(alignment: .topTrailing) {
             if line.isOver || (hasLikely && !line.isDone) {
@@ -223,6 +222,8 @@ private struct Jar: View {
 
     private var label: String {
         let state = line.isDone ? "مدفوع \(line.paid.wholeText)" : "باقي \(line.remaining.wholeText)"
-        return ([line.name, state] + (note.map { [$0.text] } ?? [])).joined(separator: "، ")
+        let paid = !line.isDone && line.paid > .zero ? ["دفعت \(line.paid.wholeFormatted) من \(line.planned.wholeFormatted)"] : []
+        let warning = note.map { $0.isWarning ? [$0.text] : [] } ?? []
+        return ([line.name, state] + paid + warning).joined(separator: "، ")
     }
 }

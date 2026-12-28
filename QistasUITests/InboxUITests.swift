@@ -4,9 +4,9 @@ import XCTest
 final class InboxUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
-    private func launch(_ mode: String) -> XCUIApplication {
+    private func launch(_ arguments: String...) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = [mode]
+        app.launchArguments = arguments
         app.launch()
         return app
     }
@@ -162,7 +162,6 @@ final class InboxUITests: XCTestCase {
 
     /// The month in the design, on its own fixed day. What the drawing says, the app says.
     func testTheDesignedMonth() {
-        XCUIDevice.shared.appearance = .light
         let app = launch("-demoHome")
         let left = app.staticTexts["weekLeft"]
         XCTAssertTrue(left.waitForExistence(timeout: 20))
@@ -232,9 +231,7 @@ final class InboxUITests: XCTestCase {
     }
 
     func testTheDesignedMonthAtNight() {
-        XCUIDevice.shared.appearance = .dark
-        defer { XCUIDevice.shared.appearance = .light }
-        let app = launch("-demoHome")
+        let app = launch("-demoHome", "-night")
         XCTAssertTrue(app.staticTexts["weekLeft"].waitForExistence(timeout: 20))
         Thread.sleep(forTimeInterval: 2)
         picture("70-home-night")
@@ -295,6 +292,7 @@ final class InboxUITests: XCTestCase {
         XCTAssertTrue(internet.label.contains("100"), "the internet bill is unpaid again: \(internet.label)")
         XCTAssertTrue(phone.label.contains("480"), "the phone has it: \(phone.label)")
         // Only what is really owed is set aside now, so the week has more.
+        XCTAssertTrue(phone.label.contains("20"), "and 20 are left: \(phone.label)")
         picture("44-bills-right")
         home.tap()
         XCTAssertTrue(app.staticTexts["weekLeft"].waitForExistence(timeout: 5), "week again")

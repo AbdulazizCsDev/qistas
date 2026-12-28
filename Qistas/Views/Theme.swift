@@ -58,8 +58,9 @@ enum AppFont {
         let urls = Bundle.main.urls(forResourcesWithExtension: "ttf", subdirectory: nil) ?? []
         for url in urls { CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil) }
         let bar = UINavigationBar.appearance()
-        if let title = UIFont(name: name(.semibold), size: 18) { bar.titleTextAttributes = [.font: title] }
-        if let large = UIFont(name: name(.semibold), size: 29) { bar.largeTitleTextAttributes = [.font: large] }
+        let ink = UIColor(Water.ink)
+        if let title = UIFont(name: name(.semibold), size: 18) { bar.titleTextAttributes = [.font: title, .foregroundColor: ink] }
+        if let large = UIFont(name: name(.semibold), size: 29) { bar.largeTitleTextAttributes = [.font: large, .foregroundColor: ink] }
     }
 
     static func name(_ weight: Font.Weight) -> String {
@@ -291,6 +292,8 @@ extension View {
 /// A picture for every word money is filed under, so a payment is known before it is read.
 enum Symbols {
     private static let known: [(words: [String], symbol: String)] = [
+        // Two bills with the same word in them should not look the same.
+        (["فاتورة الجوال", "فاتورة جوال"], "phone.fill"),
         (["قهوة", "كوفي"], "cup.and.saucer.fill"),
         (["توصيل"], "takeoutbag.and.cup.and.straw.fill"),
         (["مطعم", "مطاعم", "اكل"], "fork.knife"),

@@ -13,6 +13,9 @@ enum DemoData {
 
     static var isOn: Bool { mode != nil }
 
+    /// Pictures of the night colors, whatever the simulator is set to.
+    static let isNight = isOn && ProcessInfo.processInfo.arguments.contains("-night")
+
     /// "-demoHome" always shows the same day, so its pictures can be compared.
     static let fixedNow: Date? = mode == "-demoHome" ? day(2027, 1, 6, 13) : nil
 

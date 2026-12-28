@@ -34,8 +34,7 @@ struct LeftoverCard: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Water.card, in: RoundedRectangle(cornerRadius: 22))
-        .shadow(color: .black.opacity(0.07), radius: 8, y: 3)
+        .background(Water.card.shadow(.drop(color: .black.opacity(0.07), radius: 8, y: 3)), in: RoundedRectangle(cornerRadius: 22))
     }
 
     private func choice(_ title: String, _ symbol: String, _ choice: LeftoverChoice) -> some View {

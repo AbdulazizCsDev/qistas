@@ -145,7 +145,7 @@ private struct RiverMap: View {
                 }
                 source(map, width)
                 ForEach(map.branches) { label($0, width) }
-                glass.frame(width: width - 48, height: Self.glassHeight).offset(x: 24, y: map.glassTop)
+                glass(stream: (map.stream.x - 24, map.stream.width)).frame(width: width - 48, height: Self.glassHeight).offset(x: 24, y: map.glassTop)
             }
             .frame(width: width, height: height, alignment: .topLeading)
         }
@@ -195,7 +195,7 @@ private struct RiverMap: View {
         .accessibilityIdentifier("source-\(branch.place.rawValue)")
     }
 
-    private var glass: some View {
+    private func glass(stream: (x: CGFloat, width: CGFloat)) -> some View {
         let week = picture.week
         let part = week.allowance > .zero ? min(1, max(0, Double(week.left.halalas) / Double(week.allowance.halalas))) : 0
         // Room for the words above the water and in it, whatever the amounts.
@@ -220,10 +220,15 @@ private struct RiverMap: View {
                 .frame(height: 62)
             }
             .environment(\.layoutDirection, .rightToLeft)
+            .background(alignment: .topLeading) {
+                Rectangle().fill(Water.top)
+                    .frame(width: stream.width, height: Self.glassHeight - water + 8)
+                    .offset(x: stream.x - stream.width / 2)
+            }
             .background(alignment: .bottom) {
                 Wave(phase: 1, height: 3, count: 1.5).fill(Water.body).frame(height: water)
             }
-            .background(Water.card.opacity(0.92))
+            .background(Water.card)
             .clipShape(RoundedRectangle(cornerRadius: 26))
             .contentShape(Rectangle())
         }

@@ -14,6 +14,7 @@ struct QistasApp: App {
                 .environment(\.locale, Locale(identifier: "ar_SA@numbers=latn"))
                 .font(.app(.body))
                 .tint(Water.accent)
+                .preferredColorScheme(DemoData.isNight ? .dark : nil)
                 // Swiping down on any list or form hides the keyboard.
                 .scrollDismissesKeyboard(.interactively)
         }
