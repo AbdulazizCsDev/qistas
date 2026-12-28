@@ -17,7 +17,14 @@ enum DemoData {
     static let isNight = isOn && ProcessInfo.processInfo.arguments.contains("-night")
 
     /// "-demoHome" always shows the same day, so its pictures can be compared.
-    static let fixedNow: Date? = mode == "-demoHome" ? day(2027, 1, 6, 13) : nil
+    /// "-on 9" makes it another day of that month, and "-spend 700" adds a purchase that day.
+    static let fixedNow: Date? = mode == "-demoHome" ? day(2027, 1, number(after: "-on") ?? 6, 13) : nil
+
+    private static func number(after name: String) -> Int? {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let place = arguments.firstIndex(of: name), place + 1 < arguments.count else { return nil }
+        return Int(arguments[place + 1])
+    }
 
     private static func day(_ year: Int, _ month: Int, _ day: Int, _ hour: Int = 12, _ minute: Int = 0) -> Date {
         Calendar.riyadh.date(from: DateComponents(year: year, month: month, day: day, hour: hour, minute: minute))!
@@ -152,6 +159,7 @@ enum DemoData {
         add(day(2027, 1, 5, 8, 5), 21, .daily, "قهوة", "RIYADH CAFE")
         add(day(2027, 1, 6, 8), 18, .daily, "قهوة", "RIYADH CAFE")
         add(day(2027, 1, 6, 10, 5), 12, .daily, "بقالة", "CORNER SHOP")
+        if let more = number(after: "-spend"), let fixedNow { add(fixedNow, more, .wish, "إلكترونيات", "DEMO TECH") }
         context.insert(GoalItem(name: "لابتوب", target: Money(riyals: 4000), priority: 1))
         try? context.save()
     }

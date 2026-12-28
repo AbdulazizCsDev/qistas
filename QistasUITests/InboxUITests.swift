@@ -230,6 +230,41 @@ final class InboxUITests: XCTestCase {
         picture("60-plan")
     }
 
+    /// The weeks that are harder to draw: spent over, the last day, large amounts, large text.
+    func testHarderWeeks() {
+        var app = launch("-demoHome", "-spend", "700")
+        XCTAssertTrue(app.staticTexts["weekOver"].waitForExistence(timeout: 20), "over")
+        XCTAssertEqual(number(app.staticTexts["weekOver"].label), 130)
+        picture("80-over")
+        app.buttons["source"].tap()
+        XCTAssertTrue(app.buttons["source-later"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["source-later"].label.contains("1,820"), app.buttons["source-later"].label)
+        picture("81-over-source")
+        app.buttons["إغلاق"].tap()
+        app.buttons["أقدر أشتريه؟"].tap()
+        type(100, in: app)
+        picture("82-over-afford")
+
+        app = launch("-demoHome", "-on", "9")
+        XCTAssertTrue(app.staticTexts["weekLeft"].waitForExistence(timeout: 20), "last day")
+        XCTAssertEqual(number(app.staticTexts["todayLeft"].label), 570)
+        picture("83-last-day")
+
+        app = launch("-demoHome", "-spend", "3400")
+        XCTAssertTrue(app.staticTexts["weekOver"].waitForExistence(timeout: 20), "month over")
+        picture("84-month-over")
+        app.buttons["source"].tap()
+        XCTAssertTrue(app.buttons["source-before"].waitForExistence(timeout: 5))
+        picture("85-month-over-source")
+
+        app = launch("-demoHome", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL")
+        XCTAssertTrue(app.staticTexts["weekLeft"].waitForExistence(timeout: 20), "large text")
+        picture("86-large-text")
+        app.buttons["source"].tap()
+        XCTAssertTrue(app.buttons["source-before"].waitForExistence(timeout: 5))
+        picture("87-large-text-source")
+    }
+
     func testTheDesignedMonthAtNight() {
         let app = launch("-demoHome", "-night")
         XCTAssertTrue(app.staticTexts["weekLeft"].waitForExistence(timeout: 20))
