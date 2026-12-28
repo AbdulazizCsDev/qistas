@@ -16,7 +16,7 @@ struct PlanView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            WaterForm {
                 if let settings = settingsList.first {
                     SalarySection(settings: settings)
                 }
@@ -216,7 +216,7 @@ struct ObligationForm: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            WaterForm {
                 Section {
                     ChipPicker(
                         options: ObligationCategories.merged(with: ownCategories),
@@ -322,7 +322,7 @@ struct GoalForm: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            WaterForm {
                 Section {
                     TextField("الهدف (مثل: جوال جديد)", text: $name)
                     RiyalField(title: "كم يكلف؟", halalas: $target)

@@ -24,7 +24,7 @@ struct SpendingView: View {
     var body: some View {
         let items = Ledger.spending(transactions, from: span.start, to: span.end)
         let days = Dictionary(grouping: items) { Calendar.riyadh.startOfDay(for: $0.date) }.sorted { $0.key > $1.key }
-        List {
+        WaterList {
             Section {
                 HStack {
                     Text("صرفت").font(.app(.body, .medium)).foregroundStyle(Water.soft)
@@ -155,7 +155,7 @@ struct FixPaymentView: View {
                 switch step {
                 case .category: CategoryChoices(item: item, onPick: finish)
                 case .obligation:
-                    Form { ObligationChoices(item: item, onPick: finish) }
+                    WaterForm { ObligationChoices(item: item, onPick: finish) }
                         .onWater()
                         .navigationTitle("لأي التزام هذي؟")
                 }
@@ -231,7 +231,7 @@ struct CategoryChoices: View {
     }
 
     var body: some View {
-        Form {
+        WaterForm {
             Section {
                 AnswerGrid(item: item, current: item.needsReview ? nil : AnswerOption(item.category, item.bucket)) { option in
                     onPick(Ledger.answer(item, with: option, reach: everyTime ? .everyTime : .justThis, context: context))

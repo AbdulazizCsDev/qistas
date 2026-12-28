@@ -64,7 +64,7 @@ struct WeeksView: View {
     @Query(sort: \WeekDecisionItem.decidedAt) private var decisions: [WeekDecisionItem]
 
     var body: some View {
-        List {
+        WaterList {
             if let settings = settingsList.first {
                 let month = Ledger.month(transactions: transactions, settings: settings, obligations: obligations, decisions: decisions)
                 Section {

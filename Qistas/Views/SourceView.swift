@@ -226,7 +226,7 @@ private struct RiverMap: View {
                     .offset(x: stream.x - stream.width / 2)
             }
             .background(alignment: .bottom) {
-                Wave(phase: 1, height: 3, count: 1.5).fill(Water.body).frame(height: water)
+                Wave(phase: 1, height: 3, count: 1.5).fill(week.left.isNegative ? Water.dry : Water.body).frame(height: water)
             }
             .background(Water.card)
             .clipShape(RoundedRectangle(cornerRadius: 26))
@@ -282,7 +282,7 @@ private struct IncomeView: View {
             guard item.bucket == .income, month.input.cycle.contains(item.date) else { return false }
             return !(item.salaryPayment.map { salaries.isSalary($0) } ?? false)
         }
-        List {
+        WaterList {
             Section {
                 AmountRow(symbol: "wallet.pass.fill", title: "الراتب", amount: month.input.plan.salary)
                 if let carried = month.picture?.carried, carried != .zero {
@@ -318,7 +318,7 @@ private struct SavingsView: View {
     var body: some View {
         let target = month.input.plan.savingsTarget
         let fromWeeks = (month.picture?.savings ?? target) - target.roundedToRiyal
-        List {
+        WaterList {
             Section {
                 AmountRow(symbol: "banknote.fill", title: "ادخار الشهر", amount: target.roundedToRiyal)
                 if fromWeeks > .zero {

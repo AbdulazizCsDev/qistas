@@ -11,7 +11,7 @@ struct PasteMessagesView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            WaterForm {
                 Section {
                     PasteButton(payloadType: String.self) { strings in
                         Task { @MainActor in text = strings.joined(separator: "\n\n") }
@@ -54,7 +54,7 @@ struct LearnedView: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            WaterList {
                 if rules.isEmpty {
                     ContentUnavailableView(
                         "ما تعلّم شي للحين",
@@ -106,7 +106,7 @@ struct SetupGuideView: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            WaterList {
                 Section {
                     ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
                         HStack(alignment: .firstTextBaseline, spacing: 12) {

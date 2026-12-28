@@ -82,7 +82,7 @@ struct DashboardView: View {
                         .frame(maxWidth: .infinity, minHeight: max(0, space.size.height - air), alignment: .top)
                         .background(alignment: .top) {
                             // It goes on under the tab bar, and further when pulled up.
-                            WaterFill().padding(.top, -24).padding(.bottom, -900)
+                            WaterFill(isDry: picture.week.left.isNegative).padding(.top, -24).padding(.bottom, -900)
                         }
                 }
             }

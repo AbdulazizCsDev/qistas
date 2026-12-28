@@ -230,7 +230,7 @@ struct OtherAnswerView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            WaterForm {
                 Section("وش هي؟") {
                     TextField("مثل: قطوتي، نادي، صيانة السيارة", text: $name)
                 }
@@ -293,7 +293,7 @@ struct MessageDetailView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            WaterForm {
                 Section {
                     LabeledContent("المبلغ", value: item.total.riyalText)
                     LabeledContent("النوع", value: item.kind.arabicName)

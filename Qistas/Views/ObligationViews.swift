@@ -18,7 +18,7 @@ struct ObligationSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            WaterForm {
                 if let settings = settingsList.first {
                     let month = Ledger.month(transactions: transactions, settings: settings, obligations: obligations, decisions: decisions)
                     if let line = month.board.lines.first(where: { $0.id == obligation.stableID }) {
@@ -112,7 +112,7 @@ struct ChoosePaymentView: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            WaterList {
                 let items = payments
                 if items.isEmpty {
                     ContentUnavailableView("ما فيه دفعات", systemImage: "tray", description: Text("ما فيه رسايل دفع من راتبك الأخير غير اللي انحسبت لالتزاماتك."))
@@ -202,12 +202,12 @@ struct MovePaymentView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            WaterForm {
                 Section { TransactionRow(item: item) }
                 ObligationChoices(item: item, onPick: finish)
                 Section {
                     NavigationLink("مو التزام، مصروف عادي") {
-                        Form {
+                        WaterForm {
                             Section { TransactionRow(item: item) }
                             Section("وش هي؟") {
                                 AnswerGrid(item: item) { option in
@@ -345,7 +345,7 @@ struct UnmatchedPaymentsView: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            WaterList {
                 if let settings = settingsList.first {
                     let board = Ledger.month(transactions: transactions, settings: settings, obligations: obligations, decisions: decisions).board
                     let setApart = board.unmatched.filter(\.isSetApart)

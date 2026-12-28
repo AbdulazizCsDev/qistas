@@ -26,7 +26,7 @@ struct InboxView: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            WaterList {
                 if transactions.isEmpty {
                     welcome
                 } else {

@@ -16,7 +16,7 @@ struct ManualEntryView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            WaterForm {
                 Section {
                     RiyalField(title: "المبلغ", halalas: $halalas)
                     TextField("وش هي؟ (اختياري)", text: $title)

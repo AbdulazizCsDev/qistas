@@ -34,6 +34,10 @@ enum Water {
     static let warn = Color(light: 0xA85B00, dark: 0xF2B25C)
 
     static var body: LinearGradient { LinearGradient(colors: [top, deep], startPoint: .top, endPoint: .bottom) }
+    /// Where the water was, once all of it is spent.
+    static var dry: LinearGradient {
+        LinearGradient(colors: [Color(light: 0x84663D, dark: 0x6B5331), Color(light: 0x67502F, dark: 0x453620)], startPoint: .top, endPoint: .bottom)
+    }
     static var air: LinearGradient { LinearGradient(colors: [sky, skyLow], startPoint: .top, endPoint: .bottom) }
 }
 
@@ -216,15 +220,18 @@ struct Level: Shape {
 
 /// Three layers of water. It settles once when it appears, then rests.
 struct WaterFill: View {
+    var isDry = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var settled = false
 
     var body: some View {
         let shift = settled || reduceMotion ? 0 : -2.4
         ZStack {
-            Wave(phase: 2.2 + shift, height: 7).fill(Water.foam)
-            Wave(phase: 0.4 - shift, height: 6).fill(Water.crest).padding(.top, 7)
-            Wave(phase: 3.6 + shift * 0.6, height: 5).fill(Water.body).padding(.top, 14)
+            if !isDry {
+                Wave(phase: 2.2 + shift, height: 7).fill(Water.foam)
+                Wave(phase: 0.4 - shift, height: 6).fill(Water.crest).padding(.top, 7)
+            }
+            Wave(phase: 3.6 + shift * 0.6, height: 5).fill(isDry ? Water.dry : Water.body).padding(.top, 14)
         }
         .onAppear { withAnimation(.easeOut(duration: 2.2)) { settled = true } }
         .accessibilityHidden(true)
@@ -279,6 +286,23 @@ struct IconCircle: View {
             .background(Water.drop, in: Circle())
             .shadow(color: .black.opacity(0.10), radius: 5, y: 2)
             .accessibilityHidden(true)
+    }
+}
+
+/// A list whose rows have the app's card color, by day and by night.
+struct WaterList<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        List { Group(content: content).listRowBackground(Water.card) }
+    }
+}
+
+struct WaterForm<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        Form { Group(content: content).listRowBackground(Water.card) }
     }
 }
 
