@@ -28,6 +28,7 @@ struct PasteMessagesView: View {
                     }
                 }
             }
+            .onWater()
             .navigationTitle("الصق رسايل")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -71,6 +72,7 @@ struct LearnedView: View {
                     }
                 }
             }
+            .onWater()
             .navigationTitle("وش تعلّم قسطاس")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -109,7 +111,7 @@ struct SetupGuideView: View {
                     ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
                         HStack(alignment: .firstTextBaseline, spacing: 12) {
                             Text("\(index + 1)")
-                                .font(.headline)
+                                .font(.app(.headline, .semibold))
                                 .foregroundStyle(.tint)
                                 .monospacedDigit()
                             Text(LocalizedStringKey(step))
@@ -124,6 +126,7 @@ struct SetupGuideView: View {
                     Text("الأتمتة تبدأ من الرسايل الجاية. القديمة انسخها والصقها من زر **الصق رسايل**، كثيرة مرة وحدة.")
                 }
             }
+            .onWater()
             .navigationTitle("خلّها تدخل لحالها")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

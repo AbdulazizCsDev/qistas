@@ -52,11 +52,11 @@ struct RiyalField: View {
             }
             if isInvalid {
                 Text("اكتب المبلغ بالأرقام، مثل 1500 أو 249.50")
-                    .font(.caption)
+                    .font(.app(.caption))
                     .foregroundStyle(.red)
             } else if let hint {
                 Text(hint)
-                    .font(.caption)
+                    .font(.app(.caption))
                     .foregroundStyle(.secondary)
             }
         }
@@ -137,30 +137,21 @@ struct ChipPicker: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack {
                 ForEach(options, id: \.self) { option in
-                    if option == selection {
-                        Button(option) { selection = option }
-                            .buttonStyle(.borderedProminent)
-                    } else {
-                        Button(option) { selection = option }
-                            .buttonStyle(.bordered)
+                    let isOn = option == selection
+                    Button { selection = option } label: {
+                        Label(option, systemImage: Symbols.symbol(option, fallback: "tag.fill"))
+                            .foregroundStyle(isOn ? Water.onButton : Water.accent)
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: 40)
+                            .background(isOn ? Water.button : Water.skyLow, in: Capsule())
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(isOn ? .isSelected : [])
                 }
             }
-            .font(.caption)
+            .font(.app(.caption))
             .padding(.vertical, 2)
         }
-    }
-}
-
-extension View {
-    /// The one card look of the home screen. Only a card that asks something is tinted.
-    func card(tint: Color? = nil) -> some View {
-        padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14))
-            .overlay {
-                if let tint { RoundedRectangle(cornerRadius: 14).strokeBorder(tint.opacity(0.6)) }
-            }
     }
 }
 
@@ -174,6 +165,16 @@ enum Day {
     static func weekday(_ date: Date, back: Int = 0) -> String {
         Calendar.riyadh.date(byAdding: .day, value: -back, to: date)!.formatted(style.weekday(.wide))
     }
+
+    /// "الأحد 3 يناير".
+    static func name(_ date: Date) -> String { date.formatted(style.weekday(.wide).day().month(.wide)) }
+
+    /// "أحد", for narrow places.
+    static func short(_ date: Date) -> String {
+        ["أحد", "اثنين", "ثلاثاء", "أربعاء", "خميس", "جمعة", "سبت"][Calendar.riyadh.component(.weekday, from: date) - 1]
+    }
+
+    static func after(_ date: Date) -> Date { Calendar.riyadh.date(byAdding: .day, value: 1, to: date)! }
 
     /// "20 إلى 26 ديسمبر" or "27 ديسمبر إلى 2 يناير", with the last day included.
     static func range(_ start: Date, _ end: Date) -> String {
@@ -192,9 +193,9 @@ struct ConfirmationBar: View {
 
     var body: some View {
         HStack {
-            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(Water.good)
             Text(text)
-                .font(.subheadline)
+                .font(.app(.subheadline))
                 .accessibilityIdentifier("confirmation")
             Spacer()
             Button("تراجع") {
@@ -221,13 +222,12 @@ struct ConfirmationBar: View {
 extension Bucket {
     var tint: Color {
         switch self {
-        case .income, .reimbursement: return .green
-        case .obligation: return .blue
-        case .daily: return .primary
-        case .wish: return .purple
-        case .savings: return .teal
-        case .transfer, .ignored: return .secondary
-        case .review: return .orange
+        case .income, .reimbursement: return Water.good
+        case .obligation: return Water.obligation
+        case .daily, .wish: return Water.accent
+        case .savings: return Water.savings
+        case .transfer, .ignored: return Water.before
+        case .review: return Water.warn
         }
     }
 

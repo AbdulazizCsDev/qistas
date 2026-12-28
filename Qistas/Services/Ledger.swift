@@ -22,6 +22,11 @@ enum SharedStore {
     }()
 }
 
+/// The time the app goes by. Only the made-up month for pictures sets another one.
+enum AppClock {
+    static var now: Date { DemoData.fixedNow ?? Date() }
+}
+
 /// Everything that turns stored records into budget numbers, and SMS text into records.
 @MainActor
 enum Ledger {
@@ -50,7 +55,10 @@ enum Ledger {
 
     /// Sorts one salary month's records into payments, spending and extra income.
     /// A payment's `id` is its place in `transactions`.
-    static func input(transactions: [TransactionItem], cycle: PayCycle, plan: BudgetPlan, salaries: SalaryCalendar) -> MonthInput {
+    /// - Parameter ignoring: A payment to leave out, to say what the numbers would be without it.
+    static func input(
+        transactions: [TransactionItem], cycle: PayCycle, plan: BudgetPlan, salaries: SalaryCalendar, ignoring: TransactionItem? = nil
+    ) -> MonthInput {
         var payments: [ObligationPayment] = []
         var spending: [DatedMoney] = []
         var extraIncome: [DatedMoney] = []
@@ -90,10 +98,13 @@ enum Ledger {
         /// Money from finished weeks that was sent to savings this month.
         var savedFromWeeks: Money
         var daysUntilSalary: Int
+        /// The same numbers in whole riyals that add up, for the screens that explain them.
+        var picture: MonthPicture?
     }
 
     static func month(
-        transactions: [TransactionItem], settings: PlanSettings, obligations: [ObligationItem], decisions: [WeekDecisionItem], now: Date = Date()
+        transactions: [TransactionItem], settings: PlanSettings, obligations: [ObligationItem], decisions: [WeekDecisionItem],
+        ignoring: TransactionItem? = nil, now: Date = AppClock.now
     ) -> Month {
         let salaries = salaries(transactions, settings: settings)
         let cycle = salaries.cycle(containing: now)
@@ -103,7 +114,7 @@ enum Ledger {
         // Until weekly amounts begin, nothing is asked.
         let since = settings.weeksSince ?? .distantFuture
 
-        let input = input(transactions: transactions, cycle: cycle, plan: plan, salaries: salaries)
+        let input = input(transactions: transactions, cycle: cycle, plan: plan, salaries: salaries, ignoring: ignoring)
         let weeks = WeekPlan(input, decisions: answers, moved: moved, askingSince: since, now: now)
 
         var waiting = weeks.waiting
@@ -120,12 +131,13 @@ enum Ledger {
             weeks: weeks,
             waiting: waiting,
             savedFromWeeks: answers.filter { $0.choice == .savings && cycle.contains($0.decidedAt) }.map(\.amount).sum(),
-            daysUntilSalary: cycle.daysRemaining(from: now)
+            daysUntilSalary: cycle.daysRemaining(from: now),
+            picture: MonthPicture(weeks, month: input, now: now)
         )
     }
 
     /// Weekly amounts begin the first time the app opens with a salary in it.
-    static func startWeeks(context: ModelContext, now: Date = Date()) {
+    static func startWeeks(context: ModelContext, now: Date = AppClock.now) {
         guard let settings = try? context.fetch(FetchDescriptor<PlanSettings>()).first,
               settings.salaryHalalas > 0, settings.weeksSince == nil else { return }
         settings.weeksSince = now
@@ -134,11 +146,30 @@ enum Ledger {
     /// Records where a finished week's money goes. The app only counts it: moving it to a
     /// savings account is done in the bank's own app.
     @discardableResult
-    static func decide(_ week: BudgetWeek, _ choice: LeftoverChoice, now: Date = Date(), context: ModelContext) -> WeekDecisionItem? {
+    static func decide(_ week: BudgetWeek, _ choice: LeftoverChoice, now: Date = AppClock.now, context: ModelContext) -> WeekDecisionItem? {
         guard case .waiting(let amount) = week.state else { return nil }
         let item = WeekDecisionItem(LeftoverDecision(weekStart: week.start, weekEnd: week.end, amount: amount, choice: choice, decidedAt: now))
         context.insert(item)
         return item
+    }
+
+    // MARK: - Spending
+
+    /// What counts as spending between two moments, newest first.
+    static func spending(_ transactions: [TransactionItem], from start: Date, to end: Date) -> [TransactionItem] {
+        transactions.filter { $0.isSpending && $0.date >= start && $0.date < end }.sorted { $0.date > $1.date }
+    }
+
+    /// The payment that says most about a day: where the most money went.
+    static func biggest(_ items: [TransactionItem]) -> TransactionItem? {
+        let groups = Dictionary(grouping: items.filter { $0.bucket != .reimbursement }) { $0.needsReview ? "" : $0.category }
+        let group = groups.max { ($0.value.map(\.total).sum(), $1.key) < ($1.value.map(\.total).sum(), $0.key) }
+        return group?.value.max { $0.total < $1.total }
+    }
+
+    /// Says that a payment is not the person's own spending. It stays recorded, and counts nowhere.
+    static func leaveOut(_ item: TransactionItem, context: ModelContext) -> Answered {
+        answer(item, with: AnswerOption("مو من صرفي", category: "ما تنحسب", .ignored), reach: .justThis, context: context)
     }
 
     // MARK: - Obligations
@@ -189,7 +220,7 @@ enum Ledger {
         return obligation.category == Categorizer.installments ? obligation.name : obligation.category
     }
 
-    static func mark(_ obligation: ObligationItem, _ kind: ObligationMark.Kind?, now: Date = Date()) {
+    static func mark(_ obligation: ObligationItem, _ kind: ObligationMark.Kind?, now: Date = AppClock.now) {
         obligation.markRaw = kind?.rawValue ?? ""
         obligation.markedAt = kind == nil ? nil : now
     }

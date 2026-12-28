@@ -34,6 +34,7 @@ struct PlanView: View {
                     AccountsSection(settings: settings)
                 }
             }
+            .onWater()
             .navigationTitle("الخطة")
             .sheet(isPresented: $addingObligation) {
                 ObligationForm(existing: nil, ownCategories: ownCategories)
@@ -57,11 +58,13 @@ struct PlanView: View {
         Section {
             ForEach(obligations) { item in
                 Button { editingObligation = item } label: {
-                    HStack {
+                    HStack(spacing: 12) {
+                        Image(systemName: Symbols.symbol(item.name, item.category, fallback: "calendar"))
+                            .foregroundStyle(Water.obligation).frame(width: 26).accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(item.name)
                             Text(item.detail)
-                                .font(.caption)
+                                .font(.app(.caption))
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
@@ -75,7 +78,7 @@ struct PlanView: View {
             .onDelete { offsets in offsets.forEach { context.delete(obligations[$0]) } }
             Button("إضافة التزام", systemImage: "plus") { addingObligation = true }
         } header: {
-            Text("2. الالتزامات")
+            Label("2. الالتزامات", systemImage: "house.fill")
         } footer: {
             if obligations.isEmpty {
                 Text("الإيجار والجوال والأقساط والبنزين وأي شي ثابت كل شهر.")
@@ -90,7 +93,9 @@ struct PlanView: View {
         Section {
             ForEach(goals) { goal in
                 Button { editingGoal = goal } label: {
-                    HStack {
+                    HStack(spacing: 12) {
+                        Image(systemName: Symbols.symbol(goal.name, fallback: "star.fill"))
+                            .foregroundStyle(Water.savings).frame(width: 26).accessibilityHidden(true)
                         Text(goal.name)
                         Spacer()
                         let saved = Money(halalas: goal.savedHalalas)
@@ -106,7 +111,7 @@ struct PlanView: View {
             .onDelete { offsets in offsets.forEach { context.delete(goals[$0]) } }
             Button("إضافة هدف", systemImage: "plus") { addingGoal = true }
         } header: {
-            Text("4. الأهداف")
+            Label("4. الأهداف", systemImage: "star.fill")
         } footer: {
             Text("تتجمع من الادخار بالترتيب: الأول يخلص، بعدين اللي بعده.")
         }
@@ -121,9 +126,9 @@ struct PlanView: View {
             LabeledContent("الادخار", value: "− " + plan.savingsTarget.wholeText)
             LabeledContent("يبقى للصرف", value: left.wholeText)
                 .fontWeight(.semibold)
-                .foregroundStyle(left.isNegative ? .red : .green)
+                .foregroundStyle(left.isNegative ? .red : Water.good)
         } header: {
-            Text("5. النتيجة كل شهر")
+            Label("5. النتيجة كل شهر", systemImage: "drop.fill")
         } footer: {
             if left.isNegative {
                 Text("الخطة أكبر من الراتب بـ \(left.magnitude.wholeText). خفّف الادخار أو أحد الالتزامات.")
@@ -146,7 +151,7 @@ struct SalarySection: View {
                 ForEach(1...31, id: \.self) { Text("\($0)").tag($0) }
             }
         } header: {
-            Text("1. الراتب")
+            Label("1. الراتب", systemImage: "wallet.pass.fill")
         } footer: {
             Text("إذا وصلت رسالة الراتب، المبلغ وبداية الشهر يتبعونها لحالهم، حتى لو نزل بدري أو تأخر.")
         }
@@ -160,7 +165,7 @@ struct SavingsSection: View {
         Section {
             RiyalField(title: "الادخار", halalas: $settings.savingsTargetHalalas)
         } header: {
-            Text("3. الادخار (كل شهر)")
+            Label("3. الادخار (كل شهر)", systemImage: "banknote.fill")
         } footer: {
             Text("ينحجز من أول الشهر قبل الصرف.")
         }
@@ -259,10 +264,11 @@ struct ObligationForm: View {
 
                 if let message = problem, !(name.isEmpty && halalas == 0) {
                     Text(message)
-                        .font(.footnote)
+                        .font(.app(.footnote))
                         .foregroundStyle(.red)
                 }
             }
+            .onWater()
             .navigationTitle(existing == nil ? "التزام جديد" : "تعديل الالتزام")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -329,10 +335,11 @@ struct GoalForm: View {
                 }
                 if let problem, !(name.isEmpty && target == 0) {
                     Text(problem)
-                        .font(.footnote)
+                        .font(.app(.footnote))
                         .foregroundStyle(.red)
                 }
             }
+            .onWater()
             .navigationTitle(existing == nil ? "هدف جديد" : "تعديل الهدف")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

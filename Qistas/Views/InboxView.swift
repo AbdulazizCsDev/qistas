@@ -34,6 +34,7 @@ struct InboxView: View {
                     sortedSections
                 }
             }
+            .onWater()
             .navigationTitle("الرسايل")
             .toolbar { toolbar }
             .sheet(item: $sheet) { sheet in
@@ -67,18 +68,16 @@ struct InboxView: View {
     private var welcome: some View {
         Section {
             VStack(spacing: 14) {
-                Image(systemName: "tray.and.arrow.down")
-                    .font(.system(size: 44))
-                    .foregroundStyle(.secondary)
+                IconCircle(symbol: "tray.and.arrow.down.fill", size: 84)
                 Text("خلّ رسايل البنك تجي هنا")
-                    .font(.title3.bold())
+                    .font(.app(.title3, .semibold))
                 Text("كل محل جديد يسألك عنه قسطاس مرة وحدة «وش هذي؟»، وبعدها يعرفه لحاله.")
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                 Button { sheet = .setup } label: {
-                    Text("خلّها تدخل لحالها").frame(maxWidth: .infinity)
+                    Text("خلّها تدخل لحالها")
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.main)
                 Button { sheet = .paste } label: {
                     Text("الصق رسايل عندك").frame(maxWidth: .infinity)
                 }
@@ -170,7 +169,7 @@ struct InboxView: View {
 
     /// This salary month's spending, biggest first, in the words the person chose.
     private var byCategory: some View {
-        let cycle = Ledger.salaries(transactions, settings: settingsList.first).cycle(containing: Date())
+        let cycle = Ledger.salaries(transactions, settings: settingsList.first).cycle(containing: AppClock.now)
         let groups = CategoryTotal.make(from: sorted.filter { cycle.contains($0.date) })
         return Section("من الراتب الأخير") {
             if groups.isEmpty {
@@ -181,9 +180,10 @@ struct InboxView: View {
                     ForEach(group.items) { item in row(item) }
                 } label: {
                     HStack {
+                        Image(systemName: Symbols.symbol(group.name)).foregroundStyle(Water.accent).frame(width: 26).accessibilityHidden(true)
                         Text(group.name)
                         Text(counted(group.items.count, one: "مرة", two: "مرتين", few: "مرات"))
-                            .font(.caption)
+                            .font(.app(.caption))
                             .foregroundStyle(.secondary)
                         Spacer()
                         // More came back than went out, like a shared bill paid back.
@@ -245,20 +245,26 @@ struct TransactionRow: View {
     let item: TransactionItem
 
     var body: some View {
-        HStack {
+        HStack(spacing: 12) {
+            Image(systemName: Symbols.symbol(for: item))
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(item.needsReview ? Water.warn : item.bucket.tint)
+                .frame(width: 40, height: 40)
+                .background(Water.skyLow, in: Circle())
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title).lineLimit(1)
                 Text(item.category)
-                    .font(.caption)
-                    .foregroundStyle(item.bucket.tint)
+                    .font(.app(.caption))
+                    .foregroundStyle(Water.soft)
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 2) {
                 Text(amountText)
                     .monospacedDigit()
-                    .foregroundStyle(item.direction == .inflow ? .green : .primary)
+                    .foregroundStyle(item.direction == .inflow ? Water.good : Water.ink)
                 Text(item.date, format: .dateTime.day().month(.abbreviated).hour().minute())
-                    .font(.caption2)
+                    .font(.app(.caption2))
                     .foregroundStyle(.secondary)
             }
         }

@@ -3,6 +3,8 @@ import SwiftData
 
 @main
 struct QistasApp: App {
+    init() { AppFont.register() }
+
     var body: some Scene {
         WindowGroup {
             RootView()
@@ -10,6 +12,8 @@ struct QistasApp: App {
                 // Arabic text with Western digits everywhere, the same digits the bank
                 // messages and amounts use. Plain "ar_SA" mixes ١٢ and 12 on one screen.
                 .environment(\.locale, Locale(identifier: "ar_SA@numbers=latn"))
+                .font(.app(.body))
+                .tint(Water.accent)
                 // Swiping down on any list or form hides the keyboard.
                 .scrollDismissesKeyboard(.interactively)
         }
@@ -18,7 +22,7 @@ struct QistasApp: App {
 }
 
 struct RootView: View {
-    private enum Tab { case inbox, month, plan }
+    private enum Tab { case week, obligations, inbox, plan }
 
     @Environment(\.modelContext) private var context
     @Query(filter: #Predicate<TransactionItem> { $0.needsReview }) private var waiting: [TransactionItem]
@@ -26,18 +30,21 @@ struct RootView: View {
     @Query private var obligations: [ObligationItem]
     @Query private var transactions: [TransactionItem]
     @Query private var decisions: [WeekDecisionItem]
-    @State private var tab: Tab = .inbox
+    @State private var tab: Tab = .week
 
     var body: some View {
         TabView(selection: $tab) {
+            DashboardView(openPlan: { tab = .plan })
+                .tabItem { Label("هالأسبوع", systemImage: "drop.fill") }
+                .badge(finishedWeeks)
+                .tag(Tab.week)
+            ObligationsView()
+                .tabItem { Label { Text("الالتزامات") } icon: { Image("jar") } }
+                .tag(Tab.obligations)
             InboxView()
-                .tabItem { Label("الرسايل", systemImage: "tray.full") }
+                .tabItem { Label("الرسايل", systemImage: "bubble.left.and.text.bubble.right.fill") }
                 .badge(Ledger.questions(waiting).count)
                 .tag(Tab.inbox)
-            DashboardView(openInbox: { tab = .inbox })
-                .tabItem { Label("الرئيسية", systemImage: "house") }
-                .badge(finishedWeeks)
-                .tag(Tab.month)
             PlanView()
                 .tabItem { Label("الخطة", systemImage: "slider.horizontal.3") }
                 .tag(Tab.plan)
@@ -46,6 +53,8 @@ struct RootView: View {
             DemoData.fill(context)
             Ledger.askAboutOldGuesses(context: context)
             Ledger.startWeeks(context: context)
+            // Before there is a salary, everything starts from the messages.
+            if Ledger.settings(in: context).salaryHalalas == 0 { tab = .inbox }
         }
     }
 

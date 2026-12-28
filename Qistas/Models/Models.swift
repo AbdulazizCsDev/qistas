@@ -177,6 +177,12 @@ final class TransactionItem {
         }
     }
 
+    /// Counts against the week, or came back to it.
+    var isSpending: Bool { bucket == .daily || bucket == .wish || bucket == .reimbursement }
+
+    /// What this takes from the week. Negative when it gave some back.
+    var spent: Money { bucket == .reimbursement ? Money.zero - total : total }
+
     /// A salary, whether the message said so or the person did.
     var salaryPayment: SalaryPayment? {
         guard !needsReview, kind == .salary || (bucket == .income && category == AnswerOption.salaryCategory) else { return nil }

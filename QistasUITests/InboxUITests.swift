@@ -22,6 +22,9 @@ final class InboxUITests: XCTestCase {
 
     func testAnsweringTeachesTheApp() {
         let app = launch("-demo")
+        let inbox = app.tabBars.buttons["الرسايل"]
+        XCTAssertTrue(inbox.waitForExistence(timeout: 20))
+        inbox.tap()
         XCTAssertTrue(app.staticTexts["question"].waitForExistence(timeout: 20))
         XCTAssertTrue(app.staticTexts["NOOR STORE"].firstMatch.exists)
         picture("1-question")
@@ -53,7 +56,7 @@ final class InboxUITests: XCTestCase {
         app.buttons["إغلاق"].tap()
 
         // The salary message alone is enough for the month to show.
-        app.tabBars.buttons["الرئيسية"].tap()
+        app.tabBars.buttons["هالأسبوع"].tap()
         XCTAssertTrue(app.staticTexts["weekLeft"].waitForExistence(timeout: 5))
         picture("8-month")
     }
@@ -75,7 +78,7 @@ final class InboxUITests: XCTestCase {
 
     func testWeekLeftoverAndObligations() {
         let app = launch("-demoWeeks")
-        let home = app.tabBars.buttons["الرئيسية"]
+        let home = app.tabBars.buttons["هالأسبوع"]
         XCTAssertTrue(home.waitForExistence(timeout: 20), "step 1")
         home.tap()
 
@@ -101,13 +104,19 @@ final class InboxUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["confirmation"].waitForNonExistence(timeout: 15), "step 6")
         picture("22-home")
 
-        app.buttons["كل أسابيع الشهر"].tap()
-        XCTAssertTrue(app.staticTexts["من وين جا المبلغ؟"].waitForExistence(timeout: 5), "step 7")
+        app.buttons["source"].tap()
+        let later = app.buttons["source-later"]
+        XCTAssertTrue(later.waitForExistence(timeout: 5), "step 7")
+        picture("23-source")
+        later.tap()
+        XCTAssertTrue(app.navigationBars["أسابيع الشهر"].waitForExistence(timeout: 5), "step 7b")
         picture("23-weeks")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["إغلاق"].waitForExistence(timeout: 5), "step 7c")
         app.buttons["إغلاق"].tap()
 
         // The gym was paid under another word. One tap stops it from counting twice.
-        app.swipeUp()
+        app.tabBars.buttons["الالتزامات"].tap()
         let gym = app.buttons["obligation-النادي"]
         XCTAssertTrue(gym.waitForExistence(timeout: 5), "step 8")
         XCTAssertTrue(app.buttons["unmatched"].exists, "step 9")
@@ -132,22 +141,115 @@ final class InboxUITests: XCTestCase {
 
     func testAffordUsesTheWeek() {
         let app = launch("-demoWeeks")
-        let home = app.tabBars.buttons["الرئيسية"]
+        let home = app.tabBars.buttons["هالأسبوع"]
         XCTAssertTrue(home.waitForExistence(timeout: 20))
         home.tap()
         XCTAssertTrue(app.staticTexts["weekLeft"].waitForExistence(timeout: 5))
         let left = number(app.staticTexts["weekLeft"].label)
         app.buttons["أقدر أشتريه؟"].tap()
-        let price = app.textFields["0"].firstMatch
-        XCTAssertTrue(price.waitForExistence(timeout: 5))
-        price.tap()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
-        Thread.sleep(forTimeInterval: 1)
-        price.typeText(String(left + 100))
+        type(left + 100, in: app)
+        XCTAssertEqual(number(app.staticTexts["price"].label), left + 100)
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "ياخذ من الأسابيع الجاية")).firstMatch.waitForExistence(timeout: 5))
-        XCTAssertEqual(number(price.value as? String ?? ""), left + 100)
         picture("28-afford")
-        XCTAssertGreaterThan(darkPixels(price), 60, "what was typed can be seen")
+    }
+
+    private func type(_ amount: Int, in app: XCUIApplication) {
+        XCTAssertTrue(app.buttons["key-5"].waitForExistence(timeout: 5), "keys")
+        for digit in String(amount) { app.buttons["key-\(digit)"].tap() }
+    }
+
+    // MARK: - The drawn month
+
+    /// The month in the design, on its own fixed day. What the drawing says, the app says.
+    func testTheDesignedMonth() {
+        XCUIDevice.shared.appearance = .light
+        let app = launch("-demoHome")
+        let left = app.staticTexts["weekLeft"]
+        XCTAssertTrue(left.waitForExistence(timeout: 20))
+        // The water settles first.
+        Thread.sleep(forTimeInterval: 2)
+        XCTAssertEqual(number(left.label), 570)
+        XCTAssertEqual(number(app.staticTexts["todayLeft"].label), 120)
+        XCTAssertTrue(app.buttons["day-ثلاثاء"].label.contains("136"), app.buttons["day-ثلاثاء"].label)
+        picture("50-home")
+
+        // Where it came from, and what is behind one branch.
+        app.buttons["source"].tap()
+        XCTAssertTrue(app.buttons["source-before"].waitForExistence(timeout: 5), "source")
+        for (place, amount) in [("obligations", "2,800"), ("savings", "1,000"), ("before", "1,340"), ("later", "1,950")] {
+            XCTAssertTrue(app.buttons["source-\(place)"].label.contains(amount), app.buttons["source-\(place)"].label)
+        }
+        picture("51-source")
+        app.buttons["source-before"].tap()
+        XCTAssertTrue(app.staticTexts["spanTotal"].waitForExistence(timeout: 5), "branch")
+        XCTAssertEqual(number(app.staticTexts["spanTotal"].label), 1340)
+        picture("52-before")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["source-obligations"].waitForExistence(timeout: 5), "back")
+        app.buttons["source-obligations"].tap()
+        XCTAssertTrue(app.buttons["obligation-السكن"].waitForExistence(timeout: 5), "obligations branch")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["إغلاق"].waitForExistence(timeout: 5), "back again")
+        app.buttons["إغلاق"].tap()
+
+        // A wrong payment: found by its day, seen before it changes, and taken back.
+        XCTAssertTrue(app.buttons["day-أحد"].waitForExistence(timeout: 5), "home")
+        app.buttons["day-أحد"].tap()
+        let payment = app.buttons["payment-92"]
+        XCTAssertTrue(payment.waitForExistence(timeout: 5), "day")
+        picture("53-day")
+        payment.tap()
+        XCTAssertTrue(app.buttons["fix-leave"].waitForExistence(timeout: 5), "fix")
+        picture("54-fix")
+        app.buttons["fix-leave"].tap()
+        XCTAssertTrue(app.staticTexts["fix-effect"].waitForExistence(timeout: 5), "effect")
+        XCTAssertEqual(number(app.staticTexts["fix-effect"].label), 662)
+        picture("55-fix-effect")
+        app.buttons["fix-confirm"].tap()
+        XCTAssertTrue(app.staticTexts["confirmation"].waitForExistence(timeout: 5), "done")
+        XCTAssertFalse(payment.exists)
+        app.buttons["تراجع"].tap()
+        XCTAssertTrue(payment.waitForExistence(timeout: 5), "taken back")
+        app.buttons["إغلاق"].tap()
+        XCTAssertEqual(number(left.label), 570)
+
+        app.buttons["أقدر أشتريه؟"].tap()
+        picture("56-afford-empty")
+        type(250, in: app)
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "320")).firstMatch.waitForExistence(timeout: 5), "320 left")
+        picture("57-afford")
+        app.buttons["إغلاق"].tap()
+
+        app.tabBars.buttons["الالتزامات"].tap()
+        XCTAssertTrue(app.staticTexts["obligationsLeft"].waitForExistence(timeout: 5), "obligations")
+        XCTAssertEqual(number(app.staticTexts["obligationsLeft"].label), 680)
+        XCTAssertEqual(number(app.staticTexts["obligationsPaid"].label), 2120)
+        picture("58-obligations")
+        app.tabBars.buttons["الرسايل"].tap()
+        picture("59-inbox")
+        app.tabBars.buttons["الخطة"].tap()
+        picture("60-plan")
+    }
+
+    func testTheDesignedMonthAtNight() {
+        XCUIDevice.shared.appearance = .dark
+        defer { XCUIDevice.shared.appearance = .light }
+        let app = launch("-demoHome")
+        XCTAssertTrue(app.staticTexts["weekLeft"].waitForExistence(timeout: 20))
+        Thread.sleep(forTimeInterval: 2)
+        picture("70-home-night")
+        app.buttons["source"].tap()
+        XCTAssertTrue(app.buttons["source-before"].waitForExistence(timeout: 5))
+        picture("71-source-night")
+        app.buttons["إغلاق"].tap()
+        app.buttons["أقدر أشتريه؟"].tap()
+        type(250, in: app)
+        picture("72-afford-night")
+        app.buttons["إغلاق"].tap()
+        app.tabBars.buttons["الالتزامات"].tap()
+        picture("73-obligations-night")
+        app.tabBars.buttons["الرسايل"].tap()
+        picture("74-inbox-night")
     }
 
     // MARK: - Correcting a payment
@@ -156,16 +258,19 @@ final class InboxUITests: XCTestCase {
     /// come back, go to another obligation, or stop being one, and every number follows.
     func testMovingAWronglyLinkedPayment() {
         let app = launch("-demoInstalments")
-        let home = app.tabBars.buttons["الرئيسية"]
+        let home = app.tabBars.buttons["هالأسبوع"]
         XCTAssertTrue(home.waitForExistence(timeout: 20), "home")
         home.tap()
+        let bills = app.tabBars.buttons["الالتزامات"]
+        XCTAssertTrue(app.staticTexts["weekLeft"].waitForExistence(timeout: 5), "week")
+        let weekBefore = number(app.staticTexts["weekLeft"].label)
+        bills.tap()
         let internet = app.buttons["obligation-نت"], phone = app.buttons["obligation-جوال"]
         let payment = app.buttons["payment-480"]
         XCTAssertTrue(internet.waitForExistence(timeout: 5), "internet")
         XCTAssertTrue(internet.label.contains("تأكد"), "a payment far above the bill is pointed out: \(internet.label)")
         XCTAssertTrue(phone.label.contains("500"), "instalments nobody placed do not pay the phone: \(phone.label)")
-        let weekBefore = number(app.staticTexts["weekLeft"].label)
-        picture("40-home-wrong")
+        picture("40-bills-wrong")
 
         internet.tap()
         XCTAssertTrue(payment.waitForExistence(timeout: 5), "payment")
@@ -190,8 +295,11 @@ final class InboxUITests: XCTestCase {
         XCTAssertTrue(internet.label.contains("100"), "the internet bill is unpaid again: \(internet.label)")
         XCTAssertTrue(phone.label.contains("480"), "the phone has it: \(phone.label)")
         // Only what is really owed is set aside now, so the week has more.
+        picture("44-bills-right")
+        home.tap()
+        XCTAssertTrue(app.staticTexts["weekLeft"].waitForExistence(timeout: 5), "week again")
         XCTAssertGreaterThan(number(app.staticTexts["weekLeft"].label), weekBefore)
-        picture("44-home-right")
+        bills.tap()
 
         // Too big for the bill: asked first, and nothing moves on cancel.
         phone.tap()
@@ -215,18 +323,6 @@ final class InboxUITests: XCTestCase {
         XCTAssertTrue(phone.waitForExistence(timeout: 5), "home at the end")
         XCTAssertTrue(phone.label.contains("500"), "the phone is unpaid: \(phone.label)")
         picture("46-home-end")
-    }
-
-    /// How much of an element is drawn in text color. A field can hold a value and show none.
-    private func darkPixels(_ element: XCUIElement) -> Int {
-        guard let image = element.screenshot().image.cgImage else { return 0 }
-        var pixels = [UInt8](repeating: 255, count: image.width * image.height)
-        guard let context = CGContext(
-            data: &pixels, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width,
-            space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
-        ) else { return 0 }
-        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-        return pixels.filter { $0 < 80 }.count
     }
 
     private func number(_ label: String) -> Int {

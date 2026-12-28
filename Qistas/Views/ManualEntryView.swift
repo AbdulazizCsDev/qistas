@@ -38,6 +38,7 @@ struct ManualEntryView: View {
 
                 DatePicker("التاريخ", selection: $date, in: ...Date(), displayedComponents: .date)
             }
+            .onWater()
             .navigationTitle("إضافة يدوية")
             .navigationBarTitleDisplayMode(.inline)
             .onChange(of: bucket) { _, newBucket in

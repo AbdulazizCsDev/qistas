@@ -19,12 +19,12 @@ struct QuestionCard: View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(item.date, format: .dateTime.weekday(.wide).day().month(.wide).hour().minute())
-                    .font(.caption)
+                    .font(.app(.caption))
                     .foregroundStyle(.secondary)
                 headline
                 if items.count > 1 {
                     Text("\(counted(items.count, one: "مرة", two: "مرتين", few: "مرات"))، مجموعها \(items.map(\.total).sum().riyalText)")
-                        .font(.subheadline)
+                        .font(.app(.subheadline))
                         .foregroundStyle(.secondary)
                 }
             }
@@ -34,15 +34,14 @@ struct QuestionCard: View {
             }
 
             Text("وش هذي؟")
-                .font(.headline)
+                .font(.app(.headline, .semibold))
                 .accessibilityIdentifier("question")
 
             if let lastAnswer {
                 Button { answer(lastAnswer) } label: {
-                    Text("مثل آخر مرة: \(lastAnswer.title)").frame(maxWidth: .infinity)
+                    Text("مثل آخر مرة: \(lastAnswer.title)")
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
+                .buttonStyle(.main)
             }
 
             AnswerGrid(item: item, onPick: answer)
@@ -50,7 +49,7 @@ struct QuestionCard: View {
 
             if isPerson {
                 Toggle("نفس الجواب كل مرة مع \(item.counterparty)", isOn: $sameEveryTime)
-                    .font(.subheadline)
+                    .font(.app(.subheadline))
             }
 
             HStack {
@@ -61,16 +60,16 @@ struct QuestionCard: View {
                 if canSkip { Button("بعدين", action: onSkip) }
             }
             .buttonStyle(.borderless)
-            .font(.subheadline)
+            .font(.app(.subheadline))
 
             if item.kind != .unknown, !item.rawText.isEmpty {
                 DisclosureGroup("نص الرسالة") {
                     Text(item.rawText)
-                        .font(.footnote)
+                        .font(.app(.footnote))
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .font(.subheadline)
+                .font(.app(.subheadline))
             }
         }
         .padding(.vertical, 8)
@@ -81,17 +80,17 @@ struct QuestionCard: View {
         switch item.kind {
         case .unknown:
             Text(item.rawText)
-                .font(.callout)
+                .font(.app(.callout))
                 .textSelection(.enabled)
         case .incomingTransfer:
             Text(item.counterparty.isEmpty ? "وصلك \(item.amount.riyalText)" : "وصلك \(item.amount.riyalText) من \(item.counterparty)")
-                .font(.title2.bold())
+                .font(.app(.title2, .semibold))
         case .outgoingTransfer:
             Text(item.counterparty.isEmpty ? "حوّلت \(item.total.riyalText)" : "حوّلت \(item.total.riyalText) إلى \(item.counterparty)")
-                .font(.title2.bold())
+                .font(.app(.title2, .semibold))
         default:
-            Text(item.title).font(.title2.bold())
-            Text(item.total.riyalText).font(.title3).monospacedDigit()
+            Text(item.title).font(.app(.title2, .semibold))
+            Text(item.total.riyalText).font(.app(.title3)).monospacedDigit()
         }
     }
 
@@ -156,11 +155,11 @@ struct AnswerGrid: View {
             }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: isShop ? 92 : 136), spacing: 8)], spacing: 8) {
                 ForEach(options) { option in
-                    tile(option.title, option.symbol, isCurrent: option.category == current?.category && option.bucket == current?.bucket) {
+                    tile(option.title, Symbols.symbol(option.title, option.category, fallback: option.symbol), isCurrent: option.category == current?.category && option.bucket == current?.bucket) {
                         onPick(option)
                     }
                 }
-                tile("شي ثاني", "pencil", isCurrent: false) { typing = true }
+                tile("شي ثاني", "square.and.pencil", isCurrent: false) { typing = true }
             }
         }
         .sheet(isPresented: $typing) {
@@ -168,25 +167,25 @@ struct AnswerGrid: View {
         }
     }
 
-    @ViewBuilder
     private func tile(_ title: String, _ symbol: String, isCurrent: Bool, action: @escaping () -> Void) -> some View {
-        let button = Button(action: action) {
-            VStack(spacing: 4) {
-                Image(systemName: symbol).font(.body).frame(height: 20)
+        Button(action: action) {
+            VStack(spacing: 6) {
+                Image(systemName: symbol).font(.system(size: 21, weight: .medium)).frame(height: 26)
                 Text(title)
-                    .font(.footnote)
+                    .font(.app(.footnote))
                     .lineLimit(2)
                     .minimumScaleFactor(0.8)
                     .multilineTextAlignment(.center)
             }
-            .frame(maxWidth: .infinity, minHeight: 52)
+            .foregroundStyle(isCurrent ? Water.onButton : Water.accent)
+            .padding(.horizontal, 4)
+            .frame(maxWidth: .infinity, minHeight: 72)
+            .background(isCurrent ? Water.button : Water.skyLow, in: RoundedRectangle(cornerRadius: 18))
         }
+        // Several buttons share one row of a list, so each has to be its own.
+        .buttonStyle(.borderless)
         .accessibilityLabel(title)
-        if isCurrent {
-            button.buttonStyle(.borderedProminent)
-        } else {
-            button.buttonStyle(.bordered)
-        }
+        .accessibilityAddTraits(isCurrent ? .isSelected : [])
     }
 }
 
@@ -241,7 +240,7 @@ struct OtherAnswerView: View {
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(meaning.title)
-                                    Text(meaning.detail).font(.caption).foregroundStyle(.secondary)
+                                    Text(meaning.detail).font(.app(.caption)).foregroundStyle(.secondary)
                                 }
                                 Spacer()
                                 if bucket == meaning.bucket {
@@ -255,6 +254,7 @@ struct OtherAnswerView: View {
                     }
                 }
             }
+            .onWater()
             .navigationTitle("شي ثاني")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -325,10 +325,11 @@ struct MessageDetailView: View {
                 }
                 if !item.rawText.isEmpty {
                     Section("نص الرسالة") {
-                        Text(item.rawText).font(.footnote).textSelection(.enabled)
+                        Text(item.rawText).font(.app(.footnote)).textSelection(.enabled)
                     }
                 }
             }
+            .onWater()
             .navigationTitle(item.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

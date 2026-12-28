@@ -2,91 +2,6 @@ import SwiftUI
 import SwiftData
 import QistasCore
 
-/// The main number of the app: what is left of this week.
-struct WeekCard: View {
-    let month: Ledger.Month
-    let onAfford: () -> Void
-    let onWeeks: () -> Void
-
-    private var plan: WeekPlan { month.weeks }
-
-    var body: some View {
-        if let week = plan.current {
-            VStack(spacing: 6) {
-                Text("باقي لك هالأسبوع")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                Text(max(week.left, .zero).wholeText)
-                    .font(.system(size: 48, weight: .bold, design: .rounded))
-                    .monospacedDigit()
-                    .minimumScaleFactor(0.6)
-                    .lineLimit(1)
-                    .foregroundStyle(week.left.isNegative ? .orange : .primary)
-                    .contentTransition(.numericText())
-                    .accessibilityIdentifier("weekLeft")
-                Text(caption(week))
-                    .font(.subheadline)
-                    .foregroundStyle(week.left.isNegative ? .primary : .secondary)
-                    .multilineTextAlignment(.center)
-
-                if !week.left.isNegative {
-                    ProgressView(value: fraction(week))
-                        .tint(fraction(week) < 0.2 ? .orange : .green)
-                        .padding(.vertical, 6)
-                        .accessibilityHidden(true)
-                    HStack {
-                        Text("اليوم")
-                        Spacer()
-                        Text(today)
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                            .accessibilityIdentifier("todayLeft")
-                    }
-                    .font(.subheadline)
-                }
-
-                Button(action: onAfford) {
-                    Label("أقدر أشتريه؟", systemImage: "questionmark.circle")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .padding(.top, 8)
-
-                Button("كل أسابيع الشهر", action: onWeeks)
-                    .font(.subheadline)
-                    .frame(minHeight: 44)
-            }
-            .padding(.horizontal)
-            .padding(.top)
-            .padding(.bottom, 4)
-            .frame(maxWidth: .infinity)
-            .background(.background.secondary, in: RoundedRectangle(cornerRadius: 18))
-        }
-    }
-
-    private func caption(_ week: BudgetWeek) -> String {
-        if plan.leftUntilSalary.isNegative {
-            return "صرفت \(plan.leftUntilSalary.magnitude.wholeText) زيادة على اللي يكفيك لين الراتب."
-        }
-        if week.left.isNegative {
-            return "صرفت \(week.left.magnitude.wholeText) زيادة، وتوزعت على الأسابيع الجاية."
-        }
-        let total = "من \(week.allowance.wholeText) لين \(Day.weekday(week.end, back: 1))"
-        guard week.movedIn > .zero else { return total }
-        return total + "، منها \(week.movedIn.wholeText) من أسبوع قبله"
-    }
-
-    private var today: String {
-        plan.leftToday > .zero ? "تقدر تصرف \(plan.leftToday.wholeText)" : "وصلت حد اليوم"
-    }
-
-    private func fraction(_ week: BudgetWeek) -> Double {
-        guard week.allowance > .zero else { return 0 }
-        return min(1, max(0, Double(week.left.halalas) / Double(week.allowance.halalas)))
-    }
-}
-
 /// Asked once for each finished week that has money left.
 struct LeftoverCard: View {
     let week: BudgetWeek
@@ -101,88 +16,98 @@ struct LeftoverCard: View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("خلص الأسبوع وباقي معك \(amount.wholeText)")
-                    .font(.headline)
+                    .font(.app(.headline, .semibold))
                     .accessibilityIdentifier("leftoverQuestion")
-                Text(Day.range(week.start, week.end))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Text("\(Day.range(week.start, week.end))، وين تبيها تروح؟")
+                    .font(.app(.caption))
+                    .foregroundStyle(Water.soft)
             }
-            Text("وين تبيها تروح؟")
-                .font(.subheadline)
-            HStack {
-                Button { onPick(.savings) } label: {
-                    Text("للادخار").frame(maxWidth: .infinity)
-                }
-                Button { onPick(.nextWeek) } label: {
-                    Text("زيدها على هالأسبوع").frame(maxWidth: .infinity)
-                }
+            HStack(spacing: 8) {
+                choice("للادخار", "banknote.fill", .savings)
+                choice("زيدها على هالأسبوع", "drop.fill", .nextWeek)
             }
-            .buttonStyle(.bordered)
-            .controlSize(.large)
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
             if hasOpenMessages {
                 Text("فيه رسايل من ذاك الأسبوع ما جاوبت عليها، وممكن يتغير المبلغ. الأحسن تجاوب عليها أول.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.app(.caption))
+                    .foregroundStyle(Water.soft)
             }
         }
-        .card(tint: .accentColor)
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Water.card, in: RoundedRectangle(cornerRadius: 22))
+        .shadow(color: .black.opacity(0.07), radius: 8, y: 3)
+    }
+
+    private func choice(_ title: String, _ symbol: String, _ choice: LeftoverChoice) -> some View {
+        Button { onPick(choice) } label: {
+            VStack(spacing: 6) {
+                Image(systemName: symbol).font(.system(size: 20, weight: .medium)).frame(height: 24)
+                Text(title)
+                    .font(.app(.subheadline, .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            }
+            .foregroundStyle(Water.accent)
+            .padding(.horizontal, 6)
+            .frame(maxWidth: .infinity, minHeight: 68)
+            .background(Water.skyLow, in: RoundedRectangle(cornerRadius: 16))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
     }
 }
 
-/// Where this week's number came from, and what became of every other week.
+/// Every week of the salary month, and what became of it.
 struct WeeksView: View {
-    @Environment(\.dismiss) private var dismiss
     @Query private var settingsList: [PlanSettings]
     @Query(sort: \ObligationItem.createdAt) private var obligations: [ObligationItem]
     @Query(sort: \TransactionItem.date, order: .reverse) private var transactions: [TransactionItem]
     @Query(sort: \WeekDecisionItem.decidedAt) private var decisions: [WeekDecisionItem]
 
     var body: some View {
-        NavigationStack {
-            List {
-                if let settings = settingsList.first {
-                    let month = Ledger.month(transactions: transactions, settings: settings, obligations: obligations, decisions: decisions)
-                    Section {
-                        ForEach(month.weeks.weeks) { row($0) }
-                    } footer: {
-                        Text("الأسبوع من الأحد للسبت. لو صرفت زيادة في أسبوع، الزيادة تتوزع على الأسابيع اللي بعده.")
-                    }
-                    Section("من وين جا المبلغ؟") {
-                        let extra = month.input.extraIncome.map(\.amount).sum()
-                        LabeledContent("الراتب", value: month.input.plan.salary.wholeText)
-                        if extra > .zero { LabeledContent("فلوس زيادة وصلتك", value: "+ " + extra.wholeText) }
-                        LabeledContent("الالتزامات", value: "− " + month.board.committed.wholeText)
-                        LabeledContent("الادخار", value: "− " + month.input.plan.savingsTarget.wholeText)
-                        LabeledContent("للصرف لين الراتب الجاي", value: (month.input.plan.salary + extra - month.board.committed - month.input.plan.savingsTarget).wholeText)
-                            .fontWeight(.semibold)
-                    }
-                    .monospacedDigit()
+        List {
+            if let settings = settingsList.first {
+                let month = Ledger.month(transactions: transactions, settings: settings, obligations: obligations, decisions: decisions)
+                Section {
+                    ForEach(month.weeks.weeks) { row($0) }
+                } footer: {
+                    Text("الأسبوع من الأحد للسبت. لو صرفت زيادة في أسبوع، الزيادة تتوزع على الأسابيع اللي بعده.")
                 }
-            }
-            .navigationTitle("أسابيع الشهر")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("إغلاق") { dismiss() } }
+                .listRowBackground(Water.card)
             }
         }
+        .onWater()
+        .navigationTitle("أسابيع الشهر")
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     private func row(_ week: BudgetWeek) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text(Day.range(week.start, week.end))
                     .fontWeight(week.state == .current ? .semibold : .regular)
                 Spacer()
                 Text(week.state == .upcoming ? week.allowance.wholeText : "صرفت \(week.spent.wholeFormatted) من \(week.allowance.wholeText)")
-                    .font(.subheadline)
+                    .font(.app(.subheadline))
                     .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Water.soft)
             }
+            if week.state != .upcoming { level(week) }
             note(week)
         }
-        .foregroundStyle(week.state == .upcoming ? .secondary : .primary)
+        .padding(.vertical, 4)
+        .foregroundStyle(week.state == .upcoming ? Water.soft : Water.ink)
+    }
+
+    /// How much of the week was left, as water.
+    private func level(_ week: BudgetWeek) -> some View {
+        let part = week.allowance > .zero ? min(1, max(0, Double(week.left.halalas) / Double(week.allowance.halalas))) : 0
+        return GeometryReader { space in
+            Capsule().fill(Water.line)
+                .overlay(alignment: .leading) { Capsule().fill(Water.body).frame(width: space.size.width * part) }
+        }
+        .frame(height: 8)
+        .accessibilityHidden(true)
     }
 
     @ViewBuilder
@@ -191,14 +116,14 @@ struct WeeksView: View {
         case .upcoming:
             EmptyView()
         case .current:
-            Text("هالأسبوع").font(.caption).foregroundStyle(.tint)
+            Text("هالأسبوع").font(.app(.caption)).foregroundStyle(.tint)
         case .waiting(let amount):
-            Text("باقي \(amount.wholeText)، تنتظر جوابك في الرئيسية").font(.caption).foregroundStyle(.orange)
+            Text("باقي \(amount.wholeText)، تنتظر جوابك في صفحة هالأسبوع").font(.app(.caption)).foregroundStyle(Water.warn)
         case .spread(let amount):
             if amount.magnitude >= Money(riyals: 1) {
                 Text(amount.isNegative ? "زاد صرفك \(amount.magnitude.wholeText)، وتوزعت على اللي بعده" : "باقي \(amount.wholeText)، وتوزعت على اللي بعده")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.app(.caption))
+                    .foregroundStyle(Water.soft)
             }
         case .decided(let amount, let choice):
             // A wrong tap can be fixed any time.
@@ -212,7 +137,7 @@ struct WeeksView: View {
                     Text(choice == .savings ? "\(amount.wholeText) راحت للادخار" : "\(amount.wholeText) زادت على أسبوع بعده")
                     Image(systemName: "chevron.up.chevron.down")
                 }
-                .font(.caption)
+                .font(.app(.caption))
                 .frame(minHeight: 32)
             }
         }

@@ -13,8 +13,16 @@ enum DemoData {
 
     static var isOn: Bool { mode != nil }
 
+    /// "-demoHome" always shows the same day, so its pictures can be compared.
+    static let fixedNow: Date? = mode == "-demoHome" ? day(2027, 1, 6, 13) : nil
+
+    private static func day(_ year: Int, _ month: Int, _ day: Int, _ hour: Int = 12, _ minute: Int = 0) -> Date {
+        Calendar.riyadh.date(from: DateComponents(year: year, month: month, day: day, hour: hour, minute: minute))!
+    }
+
     @MainActor
     static func fill(_ context: ModelContext) {
+        if mode == "-demoHome" { fillHome(context) }
         if mode == "-demoWeeks" { fillWeeks(context) }
         if mode == "-demoInstalments" { fillInstalments(context) }
         guard mode == "-demo", ((try? context.fetchCount(FetchDescriptor<TransactionItem>())) ?? 0) == 0 else { return }
@@ -103,6 +111,45 @@ enum DemoData {
         add(9, 200, .purchase, .obligation, "رياضة", "DEMO GYM")
         for day in 1...12 { add(day, 60 + day * 3, .purchase, .daily, day % 3 == 0 ? "قهوة" : "بقالة", day % 3 == 0 ? "RIYADH CAFE" : "NOOR STORE") }
         add(0, 24, .purchase, .daily, "قهوة", "RIYADH CAFE")
+        try? context.save()
+    }
+
+    /// The month in the design: 8,000 in, 2,800 for obligations, 1,000 saved, and 570 of
+    /// 910 left on the Wednesday.
+    @MainActor
+    private static func fillHome(_ context: ModelContext) {
+        guard ((try? context.fetchCount(FetchDescriptor<ObligationItem>())) ?? 0) == 0 else { return }
+        let settings = Ledger.settings(in: context)
+        settings.payday = 25
+        settings.salaryHalalas = 800_000
+        settings.savingsTargetHalalas = 100_000
+        settings.weeksSince = fixedNow
+
+        for (index, line) in [("البنزين", "بنزين", 360), ("النت", "نت", 240), ("النادي", "نادي", 230), ("السكن", "سكن", 1500), ("قسط الجوال", "قسط الجوال", 350), ("فاتورة الجوال", "جوال", 120)].enumerated() {
+            let item = ObligationItem(name: line.0, category: line.1, amount: Money(riyals: line.2), schedule: .monthly)
+            item.createdAt = day(2026, 11, 1, 12, index)
+            context.insert(item)
+        }
+        func add(_ date: Date, _ riyals: Int, _ bucket: Bucket, _ category: String, _ name: String, _ kind: TransactionKind = .purchase) {
+            context.insert(TransactionItem(date: date, amount: Money(riyals: riyals), kind: kind, bucket: bucket, category: category, counterparty: name))
+        }
+        add(day(2026, 12, 25, 9), 8000, .income, AnswerOption.salaryCategory, "", .salary)
+        add(day(2026, 12, 25, 10), 1500, .obligation, "سكن", "فلان بن فلان", .outgoingTransfer)
+        add(day(2026, 12, 26), 350, .obligation, "قسط الجوال", "DEMO MOBILE")
+        add(day(2026, 12, 27), 120, .obligation, "جوال", "DEMO TELECOM")
+        add(day(2026, 12, 28), 150, .obligation, "بنزين", "DEMO FUEL")
+        add(day(2026, 12, 29, 19), 640, .wish, "ملابس", "LAYAN WEAR")
+        add(day(2026, 12, 31, 18), 480, .daily, "بقالة", "NOOR MARKET")
+        add(day(2027, 1, 1, 21), 220, .daily, "مطاعم", "LAMAR GRILL")
+        add(day(2027, 1, 3, 19, 20), 92, .daily, "بقالة", "NOOR MARKET")
+        add(day(2027, 1, 3, 8, 10), 18, .daily, "قهوة", "RIYADH CAFE")
+        add(day(2027, 1, 4, 14, 30), 64, .daily, "مطاعم", "LAMAR GRILL")
+        add(day(2027, 1, 5, 21, 15), 78, .daily, "توصيل أكل", "DEMO DELIVERY")
+        add(day(2027, 1, 5, 17, 40), 37, .daily, "صيدلية", "CARE PHARMACY")
+        add(day(2027, 1, 5, 8, 5), 21, .daily, "قهوة", "RIYADH CAFE")
+        add(day(2027, 1, 6, 8), 18, .daily, "قهوة", "RIYADH CAFE")
+        add(day(2027, 1, 6, 10, 5), 12, .daily, "بقالة", "CORNER SHOP")
+        context.insert(GoalItem(name: "لابتوب", target: Money(riyals: 4000), priority: 1))
         try? context.save()
     }
 }

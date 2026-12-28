@@ -2,128 +2,6 @@ import SwiftUI
 import SwiftData
 import QistasCore
 
-/// Every obligation by name: what is left to pay first, then what is paid.
-struct ObligationsCard: View {
-    let month: Ledger.Month
-    let obligations: [ObligationItem]
-    let transactions: [TransactionItem]
-    let onOpen: (ObligationItem) -> Void
-    let onUnmatched: () -> Void
-
-    var body: some View {
-        let lines = month.board.lines.filter { $0.planned > .zero || !$0.parts.isEmpty }
-        // One paid far over its price is not settled: a payment there may belong elsewhere.
-        let left = lines.filter { !$0.isDone || $0.isOver }
-        let done = lines.filter { $0.isDone && !$0.isOver }
-
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text("الالتزامات").font(.headline)
-                Spacer()
-                Text(left.isEmpty && !lines.isEmpty ? "كلها مدفوعة" : "باقي \(month.board.remaining.wholeText)")
-                    .font(.subheadline)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("obligationsLeft")
-            }
-            .padding(.bottom, 4)
-
-            if lines.isEmpty {
-                Text("أضف التزاماتك من «الخطة»، وتشوف هنا وش اندفع ووش باقي.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-            ForEach(left) { row($0) }
-            ForEach(done) { row($0) }
-
-            if !month.board.unmatched.isEmpty {
-                Divider().padding(.vertical, 4)
-                unmatchedRow
-            }
-        }
-        .card()
-    }
-
-    @ViewBuilder
-    private func row(_ line: ObligationLine) -> some View {
-        if let item = obligations.first(where: { $0.stableID == line.id }) {
-            let likely = Ledger.likelyPayment(for: line, in: month, transactions: transactions)
-            let isSettled = line.isDone && !line.isOver
-            Button { onOpen(item) } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: icon(line, hasLikely: likely != nil))
-                        .foregroundStyle(isSettled ? .green : likely != nil || line.isOver ? .orange : .secondary)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(line.name).foregroundStyle(isSettled ? .secondary : .primary)
-                        if line.isOver {
-                            Text("المكتوب \(line.planned.wholeText)، تأكد من دفعاته")
-                                .font(.caption.weight(.semibold))
-                        } else if likely != nil {
-                            Text("فيه دفعة بنفس المبلغ، هي؟")
-                                .font(.caption.weight(.semibold))
-                        } else if !line.isDone, line.paid > .zero {
-                            Text("دفعت \(line.paid.wholeFormatted) من \(line.planned.wholeText)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        } else if !line.isDone, item.schedule == .lumpSum {
-                            Text("تتجمع لدفعة \(item.amount.wholeText)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    Spacer()
-                    Text((line.isDone ? line.paid : line.remaining).wholeText)
-                        .monospacedDigit()
-                        .foregroundStyle(isSettled ? .secondary : .primary)
-                }
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityElement(children: .combine)
-            .accessibilityValue(line.isOver ? "مدفوع أكثر من المكتوب" : line.isDone ? "مدفوع" : "باقي")
-            .accessibilityAddTraits(.isButton)
-            .accessibilityIdentifier("obligation-\(line.name)")
-        }
-    }
-
-    private func icon(_ line: ObligationLine, hasLikely: Bool) -> String {
-        if line.isOver { return "exclamationmark.circle" }
-        if line.isDone { return "checkmark.circle.fill" }
-        if hasLikely { return "questionmark.circle" }
-        return line.paid > .zero ? "circle.lefthalf.filled" : "circle"
-    }
-
-    /// Counted on top of the plan, so a rent filed under another word would count twice.
-    private var unmatchedRow: some View {
-        let total = month.board.unmatched.map(\.amount).sum()
-        let worthChecking = month.board.remaining > .zero && !month.board.unanswered.isEmpty
-        return Button(action: onUnmatched) {
-            HStack(spacing: 10) {
-                Image(systemName: "questionmark.circle")
-                    .foregroundStyle(worthChecking ? .orange : .secondary)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(worthChecking ? "دفعات ما عرفت لأي التزام" : "دفعات مو في خطتك")
-                    Text(worthChecking ? "اضغط وقل لي كل وحدة لأيش، عشان ما تنحسب مرتين." : "انحسبت مع التزاماتك هالشهر.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.leading)
-                }
-                Spacer()
-                Text(total.wholeText).monospacedDigit()
-            }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityIdentifier("unmatched")
-    }
-}
-
 /// One obligation this month: its payments, and every way to correct them.
 struct ObligationSheet: View {
     @Environment(\.dismiss) private var dismiss
@@ -148,6 +26,7 @@ struct ObligationSheet: View {
                     }
                 }
             }
+            .onWater()
             .navigationTitle(obligation.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -243,6 +122,7 @@ struct ChoosePaymentView: View {
                         .foregroundStyle(.primary)
                 }
             }
+            .onWater()
             .navigationTitle("وين دفعة \(obligation.name)؟")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -303,7 +183,7 @@ private struct MovableRow: View {
             VStack(alignment: .leading, spacing: 6) {
                 TransactionRow(item: item)
                 Label("غيّر التزامها", systemImage: "arrow.left.arrow.right")
-                    .font(.subheadline)
+                    .font(.app(.subheadline))
                     .foregroundStyle(.tint)
             }
             .frame(minHeight: 44)
@@ -335,11 +215,13 @@ struct MovePaymentView: View {
                                 }
                             }
                         }
-                        .navigationTitle("وش هي؟")
+                        .onWater()
+            .navigationTitle("وش هي؟")
                     }
                     .accessibilityIdentifier("notAnObligation")
                 }
             }
+            .onWater()
             .navigationTitle("لأي التزام هذي؟")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -416,7 +298,7 @@ struct ObligationChoices: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                    Text(detail).font(.caption).foregroundStyle(.secondary)
+                    Text(detail).font(.app(.caption)).foregroundStyle(.secondary)
                 }
                 Spacer()
                 if isCurrent { Image(systemName: "checkmark").foregroundStyle(.tint) }
@@ -482,6 +364,7 @@ struct UnmatchedPaymentsView: View {
                     }
                 }
             }
+            .onWater()
             .navigationTitle("دفعات مو في خطتك")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
