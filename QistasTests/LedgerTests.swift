@@ -285,3 +285,40 @@ final class LedgerTests: XCTestCase {
         XCTAssertTrue(month(on: date(2027, 1, 27)).board.lines.first { $0.id == internet.stableID }!.isDone)
     }
 }
+
+/// The screens that explain the numbers. Every name and number here is made up.
+@MainActor
+final class ExplainTests: XCTestCase {
+    func testLeavingAPaymentOutDoesWhatWasShownFirst() throws {
+        let container = try ModelContainer(
+            for: SharedStore.schema,
+            configurations: [ModelConfiguration(schema: SharedStore.schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)]
+        )
+        let context = container.mainContext
+        let calendar = Calendar.riyadh
+        let now = calendar.date(from: DateComponents(year: 2027, month: 1, day: 6, hour: 13))!
+        let settings = Ledger.settings(in: context)
+        settings.salaryHalalas = 300_000
+        for (day, riyals, category) in [(3, 90, "بقالة"), (3, 20, "قهوة"), (5, 40, "قهوة"), (5, 50, "بقالة"), (5, 45, "قهوة")] {
+            let date = calendar.date(from: DateComponents(year: 2027, month: 1, day: day, hour: 12))!
+            context.insert(TransactionItem(date: date, amount: Money(riyals: riyals), kind: .purchase, bucket: .daily, category: category, counterparty: "NOOR"))
+        }
+        let all = try context.fetch(FetchDescriptor<TransactionItem>(sortBy: [SortDescriptor(\.date)]))
+        func left(_ ignoring: TransactionItem? = nil) -> Money? {
+            Ledger.month(transactions: all, settings: settings, obligations: [], decisions: [], ignoring: ignoring, now: now).picture?.week.left
+        }
+        let wrong = try XCTUnwrap(all.first { $0.amountHalalas == 9_000 })
+        let before = try XCTUnwrap(left()), shown = try XCTUnwrap(left(wrong))
+        XCTAssertEqual(shown, before + Money(riyals: 90))
+
+        let result = Ledger.leaveOut(wrong, context: context)
+        XCTAssertEqual(left(), shown)
+        XCTAssertEqual(all.filter(\.isSpending).count, 4, "only that one")
+        result.undo()
+        XCTAssertEqual(left(), before)
+
+        // Two coffees were more than one grocery that day.
+        let tuesday = calendar.date(from: DateComponents(year: 2027, month: 1, day: 5))!
+        XCTAssertEqual(Ledger.biggest(Ledger.spending(all, from: tuesday, to: Day.after(tuesday)))?.category, "قهوة")
+    }
+}
