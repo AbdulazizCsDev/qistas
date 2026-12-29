@@ -23,7 +23,7 @@ final class CoverTests: XCTestCase {
         context.insert(obligation)
         add(day(12, 25), 8000, .income, AnswerOption.salaryCategory, .salary)
         add(day(12, 30), 1340)
-        add(day(1, 4), 340)
+        for hour in 9...12 { add(day(1, 4, hour), 85) }
     }
 
     private func sar(_ riyals: Int) -> Money { Money(riyals: riyals) }
