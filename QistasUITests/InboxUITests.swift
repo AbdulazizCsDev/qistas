@@ -275,6 +275,7 @@ final class InboxUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 2)
         XCTAssertEqual(number(left.label), 270)
         XCTAssertEqual(number(app.staticTexts["weekBefore"].label), 570)
+        XCTAssertLessThan(app.buttons["cover"].frame.maxY, app.tabBars.firstMatch.frame.minY, "the button is above the tab bar")
         picture("90-surprise")
 
         app.buttons["cover"].tap()
@@ -384,6 +385,7 @@ final class InboxUITests: XCTestCase {
         var app = launch("-demoHome", "-dentist", "700")
         XCTAssertTrue(app.staticTexts["weekOver"].waitForExistence(timeout: 20))
         Thread.sleep(forTimeInterval: 2)
+        XCTAssertLessThan(app.buttons["cover"].frame.maxY, app.tabBars.firstMatch.frame.minY, "the button is above the tab bar")
         picture("110-over")
         app.buttons["cover"].tap()
         XCTAssertTrue(app.buttons["cover-savings"].waitForExistence(timeout: 5))

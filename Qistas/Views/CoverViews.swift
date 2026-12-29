@@ -47,7 +47,7 @@ struct CoverView: View {
         .navigationTitle("من وين نغطيها؟")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $openFund) { FundSheet() }
-        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 
     private func content(_ options: CoverOptions, _ now: (rest: CoverSource, usesFund: Bool)) -> some View {

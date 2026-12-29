@@ -86,13 +86,16 @@ struct DashboardView: View {
                         if let item = asking.first { SurpriseBand(item: item, others: asking.count - 1) }
                     }
                     .frame(minHeight: air, alignment: .top)
+                    // Takes what is left of the screen, so its buttons stay above the tab bar.
                     inside(month, picture.week, asking.first)
-                        .frame(maxWidth: .infinity, minHeight: max(0, space.size.height - air), alignment: .top)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        .layoutPriority(1)
                         .background(alignment: .top) {
                             // It goes on under the tab bar, and further when pulled up.
                             WaterFill(isDry: picture.week.left.isNegative).padding(.top, -24).padding(.bottom, -900)
                         }
                 }
+                .frame(minHeight: space.size.height)
             }
             .scrollBounceBehavior(.basedOnSize)
             .background(Water.air.ignoresSafeArea())
@@ -191,6 +194,7 @@ struct DashboardView: View {
             WeekDrops(week: week, apart: { apart($0, asking) }, icon: { icon($0, asking) }) { day in
                 sheet = .spending(SpendingSpan(title: Day.name(day.start), start: day.start, end: Day.after(day.start)))
             }
+            .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, -8)
             .padding(.bottom, asking.isEmpty ? 30 : 12)
         }
@@ -222,7 +226,8 @@ struct DashboardView: View {
         let isOver = week.left.isNegative
         let before = asking.map { week.left + $0.total.roundedToRiyal }
         return VStack(spacing: 0) {
-            if week.left > .zero {
+            // With a question here, the days wait for its answer.
+            if week.left > .zero, asking == nil {
                 WeekRoom(week: week).padding(.horizontal, 16)
             }
             Spacer(minLength: 4)
@@ -288,7 +293,7 @@ struct DashboardView: View {
         guard isOver else { return nil }
         let changes = WeekChanges(month)
         guard let next = changes.weeks.first, next.was != next.now else { return "الزيادة توزعت على الأسابيع الجاية." }
-        return "الزيادة توزعت على الأسابيع الجاية. الأسبوع الجاي كان \(next.was.wholeFormatted) وصار \(next.now.wholeText)."
+        return "وعشان كذا الأسبوع الجاي صار \(next.now.wholeFormatted) بدل \(next.was.wholeFormatted)."
     }
 
     // MARK: - What was left of a week
@@ -419,7 +424,7 @@ private extension WeekDrops {
                 .foregroundStyle(Water.surprise)
                 .strikethrough(apart.isCovered)
                 .lineLimit(1)
-                .minimumScaleFactor(0.6)
+                .fixedSize()
         }
     }
 }
@@ -451,7 +456,7 @@ struct SurpriseBand: View {
         .foregroundStyle(Water.surprise)
         .padding(.horizontal, 24)
         .padding(.top, 10)
-        .padding(.bottom, 34)
+        .padding(.bottom, 32)
         .frame(maxWidth: .infinity)
         .background(Water.surpriseFill.opacity(0.13))
         .overlay(alignment: .top) {

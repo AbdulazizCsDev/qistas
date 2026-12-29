@@ -105,7 +105,7 @@ struct ChangesView: View {
         let big = apart.map { $0.spent.roundedToRiyal }.sum()
         let ordinary = picture.spent - big
         if ordinary != .zero {
-            add(ordinary.isNegative ? "رجع لك" : "مصروفك العادي", apart.isEmpty ? "كل اللي صرفته" : "كل الباقي", "cart.fill", Water.accent, by: .zero - ordinary)
+            add(ordinary.isNegative ? "رجع لك" : "مصروفك العادي", apart.isEmpty ? "كل اللي صرفته" : "غير الدفعات الكبيرة", "cart.fill", Water.accent, by: .zero - ordinary)
         }
         for item in apart {
             let total = item.total.roundedToRiyal

@@ -93,9 +93,11 @@ struct FundView: View {
     private func setting(_ month: Ledger.Month, _ settings: PlanSettings) -> some View {
         var without = month.comingPlan
         without.surprises = .zero
-        let most = max(100, min(without.plannedSpending.halalas / 100 / 50 * 50, 3000))
+        // Up to about a quarter of what the month spends, and always what he set before.
+        let spending = max(without.plannedSpending.halalas, 0) / 100 / 50 * 50
+        let most = max(50, min(max(500, spending / 4 / 50 * 50), 3000, spending), month.fund.next.halalas / 100)
         // Something to look at before he moves it. Nothing is saved until the button.
-        let begin = month.fund.next > .zero ? Double(month.fund.next.halalas) / 100 : Double(max(50, most / 10 / 50 * 50))
+        let begin = month.fund.next > .zero ? Double(month.fund.next.halalas) / 100 : Double(max(50, most / 3 / 50 * 50))
         let riyals = min(picked ?? begin, Double(most))
         let amount = Money(riyals: Int(riyals))
         var with = without
