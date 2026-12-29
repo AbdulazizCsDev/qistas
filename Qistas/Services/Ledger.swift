@@ -39,10 +39,12 @@ enum Ledger {
         return created
     }
 
-    static func plan(settings: PlanSettings, obligations: [ObligationItem]) -> BudgetPlan {
+    /// - Parameter surprises: What this salary sets aside for them.
+    static func plan(settings: PlanSettings, obligations: [ObligationItem], surprises: Money = .zero) -> BudgetPlan {
         BudgetPlan(
             salary: Money(halalas: settings.salaryHalalas),
             savingsTarget: Money(halalas: settings.savingsTargetHalalas),
+            surprises: surprises,
             obligations: obligations.map {
                 PlannedObligation(id: $0.stableID, name: $0.name, category: $0.category, monthlyAmount: $0.monthlyShare, onePayment: $0.amount, mark: $0.mark)
             }
@@ -55,13 +57,16 @@ enum Ledger {
 
     /// Sorts one salary month's records into payments, spending and extra income.
     /// A payment's `id` is its place in `transactions`.
-    /// - Parameter ignoring: A payment to leave out, to say what the numbers would be without it.
+    /// - Parameters:
+    ///   - ignoring: A payment to leave out, to say what the numbers would be without it.
+    ///   - trying: What would carry a payment, to show it before it is chosen.
     static func input(
-        transactions: [TransactionItem], cycle: PayCycle, plan: BudgetPlan, salaries: SalaryCalendar, ignoring: TransactionItem? = nil
+        transactions: [TransactionItem], cycle: PayCycle, plan: BudgetPlan, salaries: SalaryCalendar, ignoring: TransactionItem? = nil, trying: Trial? = nil
     ) -> MonthInput {
         var payments: [ObligationPayment] = []
         var spending: [DatedMoney] = []
         var extraIncome: [DatedMoney] = []
+        var covers: [Cover] = []
         for (index, transaction) in transactions.enumerated() where transaction !== ignoring {
             let total = transaction.total
             // Fixed payments of earlier months tell what this month's are for.
@@ -73,7 +78,13 @@ enum Ledger {
                     name: transaction.counterparty, obligationID: transaction.obligationID
                 ))
             case .daily, .wish:
-                spending.append(DatedMoney(date: transaction.date, amount: total))
+                let cover = trying?.item === transaction ? trying!.choice : transaction.cover
+                let rest = total - cover.fund
+                if cover.rest == .week {
+                    spending.append(DatedMoney(date: transaction.date, amount: rest))
+                } else {
+                    covers.append(Cover(date: transaction.date, amount: rest, source: cover.rest))
+                }
             case .reimbursement:
                 spending.append(DatedMoney(date: transaction.date, amount: Money.zero - total))
             case .income:
@@ -84,7 +95,13 @@ enum Ledger {
                 break
             }
         }
-        return MonthInput(cycle: cycle, plan: plan, payments: payments, spending: spending, extraIncome: extraIncome)
+        return MonthInput(cycle: cycle, plan: plan, payments: payments, spending: spending, extraIncome: extraIncome, covers: covers)
+    }
+
+    /// A payment and what might carry it.
+    struct Trial {
+        var item: TransactionItem
+        var choice: CoverChoice
     }
 
     /// Everything the home screen shows about the current salary month.
@@ -92,35 +109,60 @@ enum Ledger {
         var input: MonthInput
         var board: ObligationBoard
         var weeks: WeekPlan
+        /// The same month as if nothing was spent this week, to say what this week changed.
+        var atWeekStart: WeekPlan
         /// Finished weeks with money left and no answer yet, oldest first. The last week of the
         /// month before can be one of them.
         var waiting: [BudgetWeek]
         /// Money from finished weeks that was sent to savings this month.
         var savedFromWeeks: Money
         var daysUntilSalary: Int
+        var fund: SurpriseFund
         /// The same numbers in whole riyals that add up, for the screens that explain them.
         var picture: MonthPicture?
+
+        /// The plan as the next salaries will follow it.
+        var comingPlan: BudgetPlan {
+            var plan = input.plan
+            plan.surprises = fund.next
+            return plan
+        }
+        /// The weeks after this one, until the salary.
+        var laterWeeks: [BudgetWeek] { weeks.weeks.filter { $0.state == .upcoming } }
     }
 
     static func month(
         transactions: [TransactionItem], settings: PlanSettings, obligations: [ObligationItem], decisions: [WeekDecisionItem],
-        ignoring: TransactionItem? = nil, now: Date = AppClock.now
+        ignoring: TransactionItem? = nil, trying: Trial? = nil, now: Date = AppClock.now
     ) -> Month {
         let salaries = salaries(transactions, settings: settings)
         let cycle = salaries.cycle(containing: now)
-        let plan = plan(settings: settings, obligations: obligations)
+        let used = transactions.compactMap { item -> DatedMoney? in
+            guard item !== ignoring else { return nil }
+            let amount = (trying?.item === item ? trying!.choice : item.cover).fund
+            return amount > .zero ? DatedMoney(date: item.date, amount: amount) : nil
+        }
+        func surpriseFund(of cycle: PayCycle) -> SurpriseFund {
+            SurpriseFund(settings: settings.fundSettings, used: used, salaries: salaries, cycle: cycle)
+        }
+        let fund = surpriseFund(of: cycle)
+        let plan = plan(settings: settings, obligations: obligations, surprises: fund.fromThisSalary)
         let answers = decisions.map(\.decision)
         let moved = WeekPlan.moved(answers, salaries: salaries)
         // Until weekly amounts begin, nothing is asked.
         let since = settings.weeksSince ?? .distantFuture
 
-        let input = input(transactions: transactions, cycle: cycle, plan: plan, salaries: salaries, ignoring: ignoring)
+        let input = input(transactions: transactions, cycle: cycle, plan: plan, salaries: salaries, ignoring: ignoring, trying: trying)
         let weeks = WeekPlan(input, decisions: answers, moved: moved, askingSince: since, now: now)
+        let atWeekStart = WeekPlan(
+            input.without(spendingSince: weeks.current?.start ?? cycle.start), decisions: answers, moved: moved, askingSince: since, now: now
+        )
 
         var waiting = weeks.waiting
         if since < cycle.start {
             let before = salaries.cycle(before: cycle)
             var oldPlan = plan
+            oldPlan.surprises = surpriseFund(of: before).fromThisSalary
             if let salary = salaries.salary(of: before) { oldPlan.salary = salary.amount }
             let old = Self.input(transactions: transactions, cycle: before, plan: oldPlan, salaries: salaries)
             waiting = WeekPlan(old, decisions: answers, moved: moved, askingSince: since, now: now).waiting + waiting
@@ -129,9 +171,11 @@ enum Ledger {
             input: input,
             board: input.board,
             weeks: weeks,
+            atWeekStart: atWeekStart,
             waiting: waiting,
             savedFromWeeks: answers.filter { $0.choice == .savings && cycle.contains($0.decidedAt) }.map(\.amount).sum(),
             daysUntilSalary: cycle.daysRemaining(from: now),
+            fund: fund,
             picture: MonthPicture(weeks, month: input, now: now)
         )
     }
@@ -392,6 +436,8 @@ enum Ledger {
         var name: String
         var answer: String
         var count: Int
+        /// Said instead of the usual words.
+        var note: String?
         var undo: @MainActor () -> Void
     }
 

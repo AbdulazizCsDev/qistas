@@ -12,7 +12,7 @@ struct SourceView: View {
     @Query(sort: \WeekDecisionItem.decidedAt) private var decisions: [WeekDecisionItem]
 
     enum Place: String, Hashable {
-        case income, obligations, savings, before, waiting, later, week
+        case income, obligations, savings, surprises, covered, before, waiting, later, week
     }
 
     var body: some View {
@@ -54,6 +54,8 @@ struct SourceView: View {
         case .income: IncomeView(month: month)
         case .obligations: ObligationsBoard().navigationTitle("التزاماتك").navigationBarTitleDisplayMode(.inline)
         case .savings: SavingsView(month: month)
+        case .surprises: FundView()
+        case .covered: CoveredView(month: month)
         case .before: SpendingView(span: SpendingSpan(title: "صرفته قبل هالأسبوع", start: cycle.start, end: week?.start ?? cycle.end))
         case .waiting, .later: WeeksView()
         case .week: SpendingView(span: SpendingSpan(title: "هالأسبوع", start: week?.start ?? cycle.start, end: week?.end ?? cycle.end))
@@ -94,6 +96,8 @@ private struct RiverMap: View {
         let parts = [
             Branch(place: .obligations, title: "التزاماتك", symbol: "house.fill", amount: picture.obligations, color: Water.obligation, toRight: true),
             Branch(place: .savings, title: "ادخارك", symbol: "banknote.fill", amount: picture.savings, color: Water.savings, toRight: false),
+            Branch(place: .surprises, title: "المفاجآت", symbol: "umbrella.fill", amount: picture.surprises, color: Water.fundTop, toRight: false),
+            Branch(place: .covered, title: "غطّيته", symbol: "arrow.left.arrow.right", amount: picture.covered, color: Water.surpriseFill, toRight: true),
             Branch(place: .before, title: "صرفته قبل", symbol: "clock.arrow.circlepath", amount: picture.spentBefore, color: Water.before, toRight: true),
             Branch(place: .later, title: "أسابيع جاية", symbol: "calendar", amount: picture.later, color: Water.later, toRight: false),
             Branch(place: .waiting, title: "تنتظر جوابك", symbol: "questionmark", amount: picture.waiting, color: Water.warn, toRight: true),
@@ -317,10 +321,14 @@ private struct SavingsView: View {
 
     var body: some View {
         let target = month.input.plan.savingsTarget
-        let fromWeeks = (month.picture?.savings ?? target) - target.roundedToRiyal
+        let paid = month.input.covered(by: .savings)
+        let fromWeeks = (month.picture?.savings ?? target) - max(target - paid, .zero).roundedToRiyal
         WaterList {
             Section {
                 AmountRow(symbol: "banknote.fill", title: "ادخار الشهر", amount: target.roundedToRiyal)
+                if paid > .zero {
+                    AmountRow(symbol: "arrow.left.arrow.right", title: "غطّى دفعات هالشهر", amount: .zero - paid.roundedToRiyal)
+                }
                 if fromWeeks > .zero {
                     AmountRow(symbol: "drop.fill", title: "من أسابيع زاد فيها معك", amount: fromWeeks)
                 }

@@ -265,6 +265,142 @@ final class InboxUITests: XCTestCase {
         picture("87-large-text-source")
     }
 
+    // MARK: - A payment nobody planned
+
+    /// A big payment: what it did, where it could come from, the choice, what changed, and undo.
+    func testCoveringASurprise() {
+        let app = launch("-demoHome", "-dentist", "300")
+        let left = app.staticTexts["weekLeft"]
+        XCTAssertTrue(left.waitForExistence(timeout: 20))
+        Thread.sleep(forTimeInterval: 2)
+        XCTAssertEqual(number(left.label), 270)
+        XCTAssertEqual(number(app.staticTexts["weekBefore"].label), 570)
+        picture("90-surprise")
+
+        app.buttons["cover"].tap()
+        XCTAssertTrue(app.buttons["cover-laterWeeks"].waitForExistence(timeout: 5), "places")
+        XCTAssertTrue(app.buttons["cover-laterWeeks"].label.contains("1,650"), app.buttons["cover-laterWeeks"].label)
+        XCTAssertTrue(app.buttons["cover-week"].label.contains("270"), app.buttons["cover-week"].label)
+        XCTAssertTrue(app.staticTexts["effect-الجاي"].label.contains("770"), app.staticTexts["effect-الجاي"].label)
+        picture("91-cover")
+        app.buttons["cover-savings"].tap()
+        XCTAssertTrue(app.staticTexts["effect-ادخارك"].label.contains("700"), app.staticTexts["effect-ادخارك"].label)
+        picture("92-cover-savings")
+        app.buttons["cover-laterWeeks"].tap()
+        app.buttons["cover-confirm"].tap()
+
+        XCTAssertTrue(app.staticTexts["confirmation"].waitForExistence(timeout: 5), "covered")
+        XCTAssertEqual(number(left.label), 570)
+        XCTAssertFalse(app.buttons["cover"].exists, "asked once")
+        picture("93-covered")
+
+        app.buttons["changes"].tap()
+        let next = app.staticTexts["changed-الأسبوع الجاي"]
+        XCTAssertTrue(next.waitForExistence(timeout: 5), "changes")
+        XCTAssertTrue(next.label.contains("910") && next.label.contains("770"), next.label)
+        picture("94-changes")
+
+        // Another choice from the same page, and back.
+        app.buttons["change-300"].tap()
+        XCTAssertTrue(app.buttons["cover-savings"].waitForExistence(timeout: 5), "change")
+        app.buttons["cover-savings"].tap()
+        app.buttons["cover-confirm"].tap()
+        let savings = app.staticTexts["changed-ادخار الشهر"]
+        XCTAssertTrue(savings.waitForExistence(timeout: 5), "savings now")
+        XCTAssertFalse(next.exists)
+        picture("95-changes-savings")
+        app.buttons["تراجع"].tap()
+        XCTAssertTrue(next.waitForExistence(timeout: 5), "back to the weeks")
+        app.buttons["إغلاق"].tap()
+
+        app.buttons["source"].tap()
+        XCTAssertTrue(app.buttons["source-covered"].waitForExistence(timeout: 5), "source")
+        XCTAssertTrue(app.buttons["source-later"].label.contains("1,650"), app.buttons["source-later"].label)
+        picture("96-source-covered")
+        app.buttons["إغلاق"].tap()
+        app.buttons["day-أربعاء"].tap()
+        XCTAssertTrue(app.buttons["payment-300"].waitForExistence(timeout: 5), "day")
+        picture("97-day-covered")
+        app.buttons["payment-300"].tap()
+        XCTAssertTrue(app.buttons["fix-cover"].waitForExistence(timeout: 5), "payment")
+        picture("98-payment-covered")
+    }
+
+    /// The fund: started for the next salary, and in a month that has it.
+    func testTheSurpriseFund() {
+        var app = launch("-demoHome")
+        let left = app.staticTexts["weekLeft"]
+        XCTAssertTrue(left.waitForExistence(timeout: 20))
+        app.tabBars.buttons["الخطة"].tap()
+        let open = app.buttons["openFund"]
+        for _ in 0..<6 where !(open.exists && open.isHittable) { app.swipeUp() }
+        open.tap()
+        XCTAssertTrue(app.sliders["fundSlider"].waitForExistence(timeout: 5), "fund")
+        app.sliders["fundSlider"].adjust(toNormalizedSliderPosition: 0.2)
+        let amount = number(app.staticTexts["fundAmount"].label)
+        XCTAssertGreaterThan(amount, 0)
+        picture("100-fund-start")
+        app.buttons["fundSave"].tap()
+        XCTAssertTrue(open.waitForExistence(timeout: 5), "saved")
+        XCTAssertEqual(number(open.label), amount)
+        picture("101-plan-fund")
+        app.tabBars.buttons["هالأسبوع"].tap()
+        XCTAssertEqual(number(left.label), 570, "this month stays as it is")
+
+        app = launch("-demoHome", "-fund", "550", "-dentist", "300")
+        XCTAssertTrue(app.staticTexts["weekLeft"].waitForExistence(timeout: 20))
+        XCTAssertEqual(number(app.staticTexts["weekBefore"].label), 395)
+        app.buttons["cover"].tap()
+        XCTAssertTrue(app.buttons["cover-fund"].waitForExistence(timeout: 5), "fund is offered")
+        picture("102-cover-fund")
+        app.buttons["cover-confirm"].tap()
+        XCTAssertTrue(app.staticTexts["confirmation"].waitForExistence(timeout: 5))
+        XCTAssertEqual(number(app.staticTexts["weekLeft"].label), 395)
+        picture("103-covered-fund")
+        app.buttons["source"].tap()
+        XCTAssertTrue(app.buttons["source-surprises"].waitForExistence(timeout: 5), "branch")
+        app.buttons["source-surprises"].tap()
+        XCTAssertTrue(app.staticTexts["fundBalance"].waitForExistence(timeout: 5), "balance")
+        XCTAssertEqual(number(app.staticTexts["fundBalance"].label), 250)
+        picture("104-fund")
+
+        // It has less than the payment, so the rest is asked about.
+        app = launch("-demoHome", "-fund", "220", "-dentist", "300", "-night")
+        XCTAssertTrue(app.staticTexts["weekLeft"].waitForExistence(timeout: 20))
+        Thread.sleep(forTimeInterval: 2)
+        picture("105-surprise-night")
+        app.buttons["cover"].tap()
+        XCTAssertTrue(app.buttons["cover-fund"].waitForExistence(timeout: 5))
+        picture("106-split-night")
+        app.buttons["cover-confirm"].tap()
+        XCTAssertTrue(app.staticTexts["confirmation"].waitForExistence(timeout: 5))
+        app.buttons["changes"].tap()
+        XCTAssertTrue(app.staticTexts["changed-المفاجآت"].waitForExistence(timeout: 5))
+        picture("107-changes-night")
+    }
+
+    /// A payment bigger than what the week had left, with large text too.
+    func testASurpriseBiggerThanTheWeek() {
+        var app = launch("-demoHome", "-dentist", "700")
+        XCTAssertTrue(app.staticTexts["weekOver"].waitForExistence(timeout: 20))
+        Thread.sleep(forTimeInterval: 2)
+        picture("110-over")
+        app.buttons["cover"].tap()
+        XCTAssertTrue(app.buttons["cover-savings"].waitForExistence(timeout: 5))
+        picture("111-over-cover")
+        app.buttons["إغلاق"].tap()
+        app.buttons["changes"].tap()
+        XCTAssertTrue(app.staticTexts["changed-الأسبوع الجاي"].waitForExistence(timeout: 5))
+        picture("112-over-changes")
+
+        app = launch("-demoHome", "-dentist", "300", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL")
+        XCTAssertTrue(app.staticTexts["weekLeft"].waitForExistence(timeout: 20))
+        picture("113-large-text")
+        app.buttons["cover"].tap()
+        XCTAssertTrue(app.buttons["cover-savings"].waitForExistence(timeout: 5))
+        picture("114-large-text-cover")
+    }
+
     func testTheDesignedMonthAtNight() {
         let app = launch("-demoHome", "-night")
         XCTAssertTrue(app.staticTexts["weekLeft"].waitForExistence(timeout: 20))

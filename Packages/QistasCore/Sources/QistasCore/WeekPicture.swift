@@ -74,7 +74,8 @@ public struct WeekPicture: Equatable, Sendable {
 
 /// Where this week's money came from, in whole riyals that add up:
 ///
-///     salary + extra + carried = obligations + savings + spent before + waiting + this week + later weeks
+///     salary + extra + carried = obligations + savings + surprises + covered
+///                              + spent before + waiting + this week + later weeks
 public struct MonthPicture: Equatable, Sendable {
     public var salary: Money
     /// Other money that arrived this month.
@@ -82,8 +83,13 @@ public struct MonthPicture: Equatable, Sendable {
     /// Left from last month's final week and moved here.
     public var carried: Money
     public var obligations: Money
-    /// The monthly saving, and what was left of finished weeks and sent there.
+    /// The monthly saving, less what it paid for, and what was left of finished weeks and
+    /// sent there.
     public var savings: Money
+    /// Set aside from this salary for surprises, spent or not.
+    public var surprises: Money
+    /// Payments the person took off their week, onto later weeks or savings.
+    public var covered: Money
     public var spentBefore: Money
     /// Left of finished weeks, with no answer yet about where it goes.
     public var waiting: Money
@@ -108,10 +114,12 @@ public struct MonthPicture: Equatable, Sendable {
         extra = month.extraIncome.map(\.amount).sum().roundedToRiyal
         carried = (plan.weeks.map(\.movedIn).sum() - toNextWeek).roundedToRiyal
         obligations = month.board.committed.roundedToRiyal
-        savings = (month.plan.savingsTarget + toSavings).roundedToRiyal
+        savings = (max(month.plan.savingsTarget - month.covered(by: .savings), .zero) + toSavings).roundedToRiyal
+        surprises = month.plan.surprises.roundedToRiyal
+        covered = (month.covered(by: .savings) + month.covered(by: .laterWeeks)).roundedToRiyal
         spentBefore = plan.weeks[..<index].map(\.spent).sum().roundedToRiyal
         // The largest and least exact part takes the riyal or two that rounding moves.
-        later = salary + extra + carried - obligations - savings - spentBefore - self.waiting - week.spent - max(week.left, .zero)
+        later = salary + extra + carried - obligations - savings - surprises - covered - spentBefore - self.waiting - week.spent - max(week.left, .zero)
     }
 
     public var income: Money { salary + extra + carried }

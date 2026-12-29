@@ -3,7 +3,7 @@ import SwiftData
 import QistasCore
 
 /// The plan, in the order the salary is split:
-/// الراتب ← الالتزامات ← الادخار ← الأهداف ← اللي يبقى للصرف، مقسوم على الأسابيع.
+/// الراتب ← الالتزامات ← الادخار ← المفاجآت ← الأهداف ← اللي يبقى للصرف، مقسوم على الأسابيع.
 struct PlanView: View {
     @Environment(\.modelContext) private var context
     @Query private var settingsList: [PlanSettings]
@@ -13,6 +13,7 @@ struct PlanView: View {
     @State private var addingGoal = false
     @State private var editingObligation: ObligationItem?
     @State private var editingGoal: GoalItem?
+    @State private var openFund = false
 
     var body: some View {
         NavigationStack {
@@ -25,6 +26,7 @@ struct PlanView: View {
 
                 if let settings = settingsList.first {
                     SavingsSection(settings: settings)
+                    surprisesSection(settings)
                 }
 
                 goalsSection
@@ -42,6 +44,7 @@ struct PlanView: View {
             .sheet(item: $editingObligation) { item in
                 ObligationForm(existing: item, ownCategories: ownCategories)
             }
+            .sheet(isPresented: $openFund) { FundSheet() }
             .sheet(isPresented: $addingGoal) {
                 GoalForm(existing: nil, nextPriority: (goals.map(\.priority).max() ?? 0) + 1)
             }
@@ -89,6 +92,30 @@ struct PlanView: View {
         }
     }
 
+    /// What the next salary puts aside.
+    private func surprises(_ settings: PlanSettings) -> Money { settings.fundSettings.last?.amount ?? .zero }
+
+    private func surprisesSection(_ settings: PlanSettings) -> some View {
+        Section {
+            Button { openFund = true } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "umbrella.fill").foregroundStyle(Water.fund).frame(width: 26).accessibilityHidden(true)
+                    Text("خانة المفاجآت")
+                    Spacer()
+                    Text(surprises(settings) > .zero ? surprises(settings).wholeText : "ما بدأتها").monospacedDigit().foregroundStyle(.secondary)
+                    Image(systemName: "chevron.forward").font(.system(size: 12, weight: .bold)).foregroundStyle(.secondary)
+                }
+                .contentShape(Rectangle())
+            }
+            .foregroundStyle(.primary)
+            .accessibilityIdentifier("openFund")
+        } header: {
+            Label("4. المفاجآت (اختياري)", systemImage: "umbrella.fill")
+        } footer: {
+            Text("مبلغ ينحجز من كل راتب للأشياء اللي ما تتوقعها، واللي يبقى منه يروح للشهر الجاي.")
+        }
+    }
+
     private var goalsSection: some View {
         Section {
             ForEach(goals) { goal in
@@ -111,24 +138,25 @@ struct PlanView: View {
             .onDelete { offsets in offsets.forEach { context.delete(goals[$0]) } }
             Button("إضافة هدف", systemImage: "plus") { addingGoal = true }
         } header: {
-            Label("4. الأهداف", systemImage: "star.fill")
+            Label("5. الأهداف", systemImage: "star.fill")
         } footer: {
             Text("تتجمع من الادخار بالترتيب: الأول يخلص، بعدين اللي بعده.")
         }
     }
 
     private func summary(_ settings: PlanSettings) -> some View {
-        let plan = Ledger.plan(settings: settings, obligations: obligations)
+        let plan = Ledger.plan(settings: settings, obligations: obligations, surprises: surprises(settings))
         let left = plan.plannedSpending
         return Section {
             LabeledContent("الراتب", value: plan.salary.wholeText)
             LabeledContent("الالتزامات", value: "− " + plan.plannedObligations.wholeText)
             LabeledContent("الادخار", value: "− " + plan.savingsTarget.wholeText)
+            if plan.surprises > .zero { LabeledContent("المفاجآت", value: "− " + plan.surprises.wholeText) }
             LabeledContent("يبقى للصرف", value: left.wholeText)
                 .fontWeight(.semibold)
                 .foregroundStyle(left.isNegative ? .red : Water.good)
         } header: {
-            Label("5. النتيجة كل شهر", systemImage: "drop.fill")
+            Label("6. النتيجة كل شهر", systemImage: "drop.fill")
         } footer: {
             if left.isNegative {
                 Text("الخطة أكبر من الراتب بـ \(left.magnitude.wholeText). خفّف الادخار أو أحد الالتزامات.")

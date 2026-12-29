@@ -92,6 +92,9 @@ struct WeeksView: View {
                     .foregroundStyle(Water.soft)
             }
             if week.state != .upcoming { level(week) }
+            if week.passedOn > .zero {
+                Text("غير \(week.passedOn.wholeText) غطّيتها من الأسابيع اللي بعده").font(.app(.caption)).foregroundStyle(Water.surprise)
+            }
             note(week)
         }
         .padding(.vertical, 4)

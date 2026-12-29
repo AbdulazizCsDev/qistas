@@ -18,8 +18,22 @@ final class PlanSettings {
     var savingsAccount: String = ""
     /// When weekly amounts began on this phone. Weeks that ended before are not asked about.
     var weeksSince: Date?
+    /// What each salary sets aside for surprises, as "month start:halalas" with a space
+    /// between amounts, oldest first. Empty until the person starts it.
+    var fundRaw: String = ""
 
     init() {}
+
+    var fundSettings: [SurpriseFund.Setting] {
+        get {
+            fundRaw.split(separator: " ").compactMap { part in
+                let numbers = part.split(separator: ":").compactMap { Int($0) }
+                guard numbers.count == 2 else { return nil }
+                return .init(monthStart: Date(timeIntervalSince1970: Double(numbers[0])), amount: Money(halalas: numbers[1]))
+            }
+        }
+        set { fundRaw = newValue.map { "\(Int($0.monthStart.timeIntervalSince1970)):\($0.amount.halalas)" }.joined(separator: " ") }
+    }
 }
 
 enum ObligationSchedule: String, CaseIterable, Identifiable {
@@ -146,6 +160,10 @@ final class TransactionItem {
     /// The obligation the person chose for this payment, by its `uid`, or
     /// `ObligationPayment.belongsToNone`. Empty when nothing was chosen.
     var obligationID: String = ""
+    /// What carries this payment, by `CoverSource`. Empty until the person said.
+    var coverRaw: String = ""
+    /// The part of it that the surprise fund paid. `coverRaw` speaks for the rest.
+    var fundHalalas: Int = 0
 
     init(date: Date, amount: Money, kind: TransactionKind, bucket: Bucket, category: String, counterparty: String) {
         self.date = date
@@ -180,8 +198,27 @@ final class TransactionItem {
     /// Counts against the week, or came back to it.
     var isSpending: Bool { bucket == .daily || bucket == .wish || bucket == .reimbursement }
 
-    /// What this takes from the week. Negative when it gave some back.
-    var spent: Money { bucket == .reimbursement ? Money.zero - total : total }
+    /// What this takes from its week. Negative when it gave some back.
+    var spent: Money { bucket == .reimbursement ? Money.zero - total : total - offWeek }
+
+    /// Only spending can be carried by something else. A payment filed as anything else
+    /// keeps what was chosen, in case it is filed back.
+    var cover: CoverChoice {
+        get {
+            guard bucket == .daily || bucket == .wish else { return CoverChoice() }
+            return CoverChoice(fund: min(Money(halalas: fundHalalas), total), rest: CoverSource(rawValue: coverRaw) ?? .week)
+        }
+        set {
+            fundHalalas = newValue.fund.halalas
+            coverRaw = newValue.rest.rawValue
+        }
+    }
+
+    /// The person said what carries it, even if that is its own week.
+    var isCoverAnswered: Bool { !coverRaw.isEmpty }
+
+    /// The part its week does not carry.
+    var offWeek: Money { cover.offWeek(of: total) }
 
     /// A salary, whether the message said so or the person did.
     var salaryPayment: SalaryPayment? {
@@ -201,6 +238,14 @@ final class TransactionItem {
         if !category.isEmpty { return category }
         return kind.arabicName
     }
+}
+
+/// What carries one payment: the surprise fund first, then one other place for the rest.
+struct CoverChoice: Equatable {
+    var fund: Money = .zero
+    var rest: CoverSource = .week
+
+    func offWeek(of total: Money) -> Money { rest == .week ? fund : total }
 }
 
 @Model

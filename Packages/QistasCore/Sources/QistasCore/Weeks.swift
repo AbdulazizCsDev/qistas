@@ -50,9 +50,15 @@ public struct MonthInput: Sendable {
     /// Everyday buying and wishes together. What others paid back is negative.
     public var spending: [DatedMoney]
     public var extraIncome: [DatedMoney]
+    /// Payments that something else carries. They are not in `spending`.
+    public var covers: [Cover]
 
-    /// - Parameter payments: Also the ones from earlier months, to know again what was chosen for them.
-    public init(cycle: PayCycle, plan: BudgetPlan, payments: [ObligationPayment] = [], spending: [DatedMoney] = [], extraIncome: [DatedMoney] = []) {
+    /// - Parameters:
+    ///   - payments: Also the ones from earlier months, to know again what was chosen for them.
+    ///   - covers: Payments, or parts of them, that are left out of `spending`.
+    public init(
+        cycle: PayCycle, plan: BudgetPlan, payments: [ObligationPayment] = [], spending: [DatedMoney] = [], extraIncome: [DatedMoney] = [], covers: [Cover] = []
+    ) {
         self.cycle = cycle
         self.plan = plan
         let earlier = payments.filter { $0.date < cycle.start }
@@ -62,7 +68,14 @@ public struct MonthInput: Sendable {
             known.obligationID = ObligationBoard.remembered(payment, from: earlier)
             return known
         }
+        // No week comes after the last one, so it carries its own payments. A salary that
+        // arrives early can make a week the last one after the choice.
+        let last = WeekPlan.split(cycle, calendar: .riyadh).last?.start ?? cycle.end
+        func staysOnWeek(_ cover: Cover) -> Bool { cover.source == .week || (cover.source == .laterWeeks && cover.date >= last) }
+        let inMonth = covers.filter { cycle.contains($0.date) }
+        self.covers = inMonth.filter { !staysOnWeek($0) }
         self.spending = spending.filter { cycle.contains($0.date) }
+            + inMonth.filter(staysOnWeek).map { DatedMoney(date: $0.date, amount: $0.amount) }
         self.extraIncome = extraIncome.filter { cycle.contains($0.date) }
         // What was said about an obligation last month says nothing about this one.
         for index in self.plan.obligations.indices {
@@ -85,7 +98,14 @@ public struct MonthInput: Sendable {
     /// What the month leaves for spending, as known before a moment.
     func pool(before limit: Date) -> Money {
         plan.salary + extraIncome.filter { $0.date < limit }.map(\.amount).sum()
-            - board(before: limit).committed - plan.savingsTarget
+            - board(before: limit).committed - plan.surprises
+            // What savings pay for never reaches a week. More than was planned to be saved
+            // has to come from somewhere, so the weeks carry the rest.
+            - max(plan.savingsTarget, covered(by: .savings))
+    }
+
+    public func covered(by source: CoverSource, from start: Date = .distantPast, to end: Date = .distantFuture) -> Money {
+        covers.filter { $0.source == source && $0.date >= start && $0.date < end }.map(\.amount).sum()
     }
 
     func spent(from start: Date, to end: Date) -> Money {
@@ -114,6 +134,8 @@ public struct BudgetWeek: Equatable, Identifiable, Sendable {
     /// The part of the allowance that was moved here from an earlier week.
     public var movedIn: Money
     public var spent: Money
+    /// Payments of this week that the ones after it carry. Not in `spent`.
+    public var passedOn: Money = .zero
     public var state: State
 
     public var id: Date { start }
@@ -127,7 +149,7 @@ public struct BudgetWeek: Equatable, Identifiable, Sendable {
 /// again at the start of every week, so spending over the week lowers the ones after it a
 /// little each and nothing is ever counted twice:
 ///
-///     the month's money = spent + this week's left + later weeks + waiting + decided
+///     the month's money = spent + passed on + this week's left + later weeks + waiting + decided
 public struct WeekPlan: Equatable, Sendable {
     public var weeks: [BudgetWeek]
     public var currentIndex: Int?
@@ -164,7 +186,7 @@ public struct WeekPlan: Equatable, Sendable {
 
         func days(_ from: Date, _ to: Date) -> Int { calendar.dateComponents([.day], from: from, to: to).day ?? 0 }
 
-        // Money that already has a place: spent, decided, or waiting for an answer.
+        // Money that already has a place: spent, passed on, decided, or waiting for an answer.
         var placed = Money.zero
         var movedSoFar = Money.zero
         // Set once this week is reached: what the weeks after it have to share.
@@ -189,8 +211,12 @@ public struct WeekPlan: Equatable, Sendable {
             let free = month.pool(before: span.end) + movedSoFar - placed
             movedSoFar += movedIn
             let spent = month.spent(from: span.start, to: span.end)
-            var week = BudgetWeek(start: span.start, end: span.end, allowance: share(of: free) + movedIn, movedIn: movedIn, spent: spent, state: .current)
-            placed += spent
+            let passedOn = month.covered(by: .laterWeeks, from: span.start, to: span.end)
+            var week = BudgetWeek(
+                start: span.start, end: span.end, allowance: share(of: free) + movedIn, movedIn: movedIn, spent: spent, passedOn: passedOn, state: .current
+            )
+            // Gone from the month, but this week's own number does not feel it.
+            placed += spent + passedOn
 
             if span.end > now {
                 currentIndex = index

@@ -30,6 +30,15 @@ enum Water {
     static let savings = Color(light: 0x94680F, dark: 0xD9A94A)
     static let before = Color(light: 0x5C7376, dark: 0x8BA3A6)
     static let later = Color(light: 0x2F8A86, dark: 0x6DB5B1)
+    /// A payment nobody planned, and what it took.
+    static let surprise = Color(light: 0xA8431F, dark: 0xF0A183)
+    static let surpriseFill = Color(light: 0xC9572F, dark: 0xB5502C)
+    static let surpriseSoft = Color(light: 0xF6DED3, dark: 0x4A2E25)
+    /// Money set aside for the next one.
+    static let fund = Color(light: 0x5F56A0, dark: 0xB9B2EE)
+    static let fundTop = Color(light: 0x7F76BF, dark: 0x6F66B0)
+    static let fundDeep = Color(light: 0x554C94, dark: 0x4A4285)
+    static let fundSoft = Color(light: 0xE4E1F3, dark: 0x2C2A45)
     static let good = Color(light: 0x2E7D5B, dark: 0x7FD3A6)
     static let warn = Color(light: 0xA85B00, dark: 0xF2B25C)
 
@@ -218,6 +227,52 @@ struct Level: Shape {
     }
 }
 
+/// A small glass with water in it, and a dotted line where the water stood before.
+struct Glass: View {
+    /// From 0 to 1.
+    var part: Double
+    var before: Double?
+    var colors: [Color] = [Water.top, Water.deep]
+    var symbol: String
+    var radius: CGFloat = 16
+
+    var body: some View {
+        GeometryReader { space in
+            let height = space.size.height
+            ZStack(alignment: .bottom) {
+                Water.sky
+                if let before, before > part {
+                    Water.surpriseSoft.frame(height: height * before)
+                }
+                Level(part: part, wave: 2.5).fill(LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom))
+                if let before, abs(before - part) > 0.004 {
+                    Line()
+                        .stroke(before > part ? Water.surprise : .white, style: StrokeStyle(lineWidth: 1.6, lineCap: .round, dash: [2, 5]))
+                        .frame(height: 2)
+                        .padding(.horizontal, 6)
+                        .offset(y: -height * before + 1)
+                }
+                Image(systemName: symbol)
+                    .font(.system(size: min(space.size.width * 0.42, 26), weight: .semibold))
+                    .foregroundStyle(part > 0.25 ? .white : colors[0])
+                    .padding(.bottom, 10)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: radius))
+        .animation(.easeOut(duration: 0.35), value: part)
+        .accessibilityHidden(true)
+    }
+}
+
+struct Line: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path { path in
+            path.move(to: CGPoint(x: rect.minX, y: rect.midY))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+        }
+    }
+}
+
 /// Three layers of water. It settles once when it appears, then rests.
 struct WaterFill: View {
     var isDry = false
@@ -323,6 +378,9 @@ enum Symbols {
         (["مطعم", "مطاعم", "اكل"], "fork.knife"),
         (["بقالة", "سوبرماركت", "تموينات"], "cart.fill"),
         (["صيدلية", "دواء", "علاج"], "pills.fill"),
+        (["اسنان", "مستشفى", "عيادة", "طبيب", "دكتور"], "cross.case.fill"),
+        (["صدقة", "تبرع", "زكاة"], "heart.fill"),
+        (["سينما", "فلم", "تذاكر"], "ticket.fill"),
         (["بنزين", "وقود"], "fuelpump.fill"),
         (["ملابس"], "tshirt.fill"),
         (["ترفيه", "العاب"], "gamecontroller.fill"),

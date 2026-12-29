@@ -126,6 +126,83 @@ enum BeforeWeeks {
     ])
 }
 
+/// The models exactly as version 0.1.0 (10) stored them (commit 97f91e6), before payments
+/// could be carried by something else.
+enum BeforeCovers {
+    @Model final class PlanSettings {
+        var salaryHalalas: Int = 0
+        var payday: Int = 25
+        var dailyBudgetHalalas: Int = 0
+        var savingsTargetHalalas: Int = 0
+        var mainAccount: String = ""
+        var savingsAccount: String = ""
+        var weeksSince: Date?
+        init() {}
+    }
+
+    @Model final class ObligationItem {
+        var name: String = ""
+        var category: String = ""
+        var amountHalalas: Int = 0
+        var scheduleRaw: String = "monthly"
+        var installmentsLeft: Int = 0
+        var coversMonths: Int = 1
+        var createdAt: Date = Date()
+        var uid: String = ""
+        var markRaw: String = ""
+        var markedAt: Date?
+        init() {}
+    }
+
+    @Model final class GoalItem {
+        var name: String = ""
+        var targetHalalas: Int = 0
+        var savedHalalas: Int = 0
+        var priority: Int = 1
+        var createdAt: Date = Date()
+        init() {}
+    }
+
+    @Model final class TransactionItem {
+        var date: Date = Date()
+        var amountHalalas: Int = 0
+        var feeHalalas: Int = 0
+        var kindRaw: String = "manual"
+        var bucketRaw: String = "daily"
+        var category: String = ""
+        var counterparty: String = ""
+        var card: String = ""
+        var fromAccount: String = ""
+        var toAccount: String = ""
+        var rawText: String = ""
+        var needsReview: Bool = false
+        var createdAt: Date = Date()
+        var obligationID: String = ""
+        init() {}
+    }
+
+    @Model final class MerchantRuleItem {
+        var keyword: String = ""
+        var category: String = ""
+        var bucketRaw: String = "daily"
+        var scopeRaw: String = ""
+        init() {}
+    }
+
+    @Model final class WeekDecisionItem {
+        var weekStart: Date = Date()
+        var weekEnd: Date = Date()
+        var amountHalalas: Int = 0
+        var choiceRaw: String = "savings"
+        var decidedAt: Date = Date()
+        init() {}
+    }
+
+    static let schema = Schema([
+        PlanSettings.self, ObligationItem.self, GoalItem.self, TransactionItem.self, MerchantRuleItem.self, WeekDecisionItem.self,
+    ])
+}
+
 /// What is on the phone now must still open after the update.
 @MainActor
 final class UpgradeTests: XCTestCase {
@@ -279,5 +356,94 @@ final class UpgradeTests: XCTestCase {
         Ledger.decide(sunday.waiting[0], .nextWeek, now: date(1, 3), context: context)
         try context.save()
         XCTAssertEqual(try month(date(1, 3)).waiting.count, 0)
+    }
+
+    /// The version on the phone now: the same data gives the same numbers, until something
+    /// new is chosen.
+    func testStoreFromBeforeCoversKeepsItsNumbers() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("default.store")
+        func date(_ month: Int, _ day: Int) -> Date { Calendar.riyadh.date(from: DateComponents(year: month == 12 ? 2026 : 2027, month: month, day: day, hour: 12))! }
+
+        try {
+            let old = try ModelContainer(
+                for: BeforeCovers.schema,
+                configurations: [ModelConfiguration(schema: BeforeCovers.schema, url: url, cloudKitDatabase: .none)]
+            )
+            let context = ModelContext(old)
+            let settings = BeforeCovers.PlanSettings()
+            settings.salaryHalalas = 500_000
+            settings.payday = 24
+            settings.savingsTargetHalalas = 60_000
+            settings.weeksSince = date(12, 27)
+            context.insert(settings)
+            for (name, amount) in [("السكن", 90_000), ("بنزين", 30_000)] {
+                let item = BeforeCovers.ObligationItem()
+                item.name = name
+                item.category = name
+                item.amountHalalas = amount
+                item.uid = "id-\(name)"
+                context.insert(item)
+            }
+            for (day, kind, bucket, category, amount, obligation) in [
+                (24, "salary", "income", "راتب", 500_000, ""),
+                (24, "outgoingTransfer", "obligation", "إيجار", 90_000, "id-السكن"),
+                (24, "purchase", "daily", "بقالة", 12_345, ""),
+                (28, "purchase", "wish", "ملابس", 150_000, ""),
+            ] {
+                let item = BeforeCovers.TransactionItem()
+                item.date = date(12, day)
+                item.kindRaw = kind
+                item.bucketRaw = bucket
+                item.category = category
+                item.amountHalalas = amount
+                item.obligationID = obligation
+                context.insert(item)
+            }
+            let decision = BeforeCovers.WeekDecisionItem()
+            decision.weekStart = date(11, 1)
+            decision.weekEnd = date(11, 8)
+            decision.amountHalalas = 5_000
+            context.insert(decision)
+            try context.save()
+        }()
+
+        let container = try ModelContainer(
+            for: SharedStore.schema,
+            configurations: [ModelConfiguration(schema: SharedStore.schema, url: url, cloudKitDatabase: .none)]
+        )
+        let context = container.mainContext
+        let settings = try XCTUnwrap(try context.fetch(FetchDescriptor<PlanSettings>()).first)
+        let items = try context.fetch(FetchDescriptor<TransactionItem>())
+        let obligations = try context.fetch(FetchDescriptor<ObligationItem>())
+        let decisions = try context.fetch(FetchDescriptor<WeekDecisionItem>())
+        XCTAssertEqual(items.count, 4)
+        XCTAssertEqual(decisions.map(\.amountHalalas), [5_000])
+        XCTAssertEqual(settings.weeksSince, date(12, 27))
+        XCTAssertTrue(items.allSatisfy { !$0.isCoverAnswered && $0.offWeek == .zero && $0.spent == $0.total })
+
+        func month() -> Ledger.Month {
+            Ledger.month(transactions: items, settings: settings, obligations: obligations, decisions: decisions, now: date(12, 28))
+        }
+        let before = month()
+        // 5000 - 600 saved - 1200 obligations - 123.45 - 1500
+        XCTAssertEqual(before.weeks.leftUntilSalary, Money(halalas: 157_655))
+        XCTAssertEqual(before.board.remaining, Money(riyals: 300))
+        XCTAssertEqual(before.fund.balance, .zero)
+        XCTAssertEqual(before.picture?.surprises, .zero)
+        XCTAssertEqual(before.picture?.covered, .zero)
+        XCTAssertTrue(try XCTUnwrap(before.weeks.current).left.isNegative)
+
+        // The big one is asked about, and asking alone changes nothing.
+        let big = Ledger.toCover(items, in: before)
+        XCTAssertEqual(big.map(\.amountHalalas), [150_000])
+        let answered = Ledger.cover(big[0], with: CoverChoice(rest: .savings))
+        XCTAssertNotEqual(month().weeks, before.weeks)
+        answered.undo()
+        XCTAssertEqual(month().weeks, before.weeks)
+        XCTAssertEqual(Ledger.toCover(items, in: month()).count, 1)
+        try context.save()
     }
 }

@@ -34,6 +34,14 @@ struct SpendingView: View {
                 }
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 8))
+                let covered = items.map(\.offWeek).sum()
+                if covered > .zero {
+                    Label("غير \(covered.formatted) ر.س غطّيتها من مكان ثاني", systemImage: "arrow.left.arrow.right")
+                        .font(.app(.subheadline, .medium))
+                        .foregroundStyle(Water.surprise)
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 8))
+                }
             }
             ForEach(days, id: \.key) { day, items in
                 Section {
@@ -91,7 +99,7 @@ struct FixPaymentView: View {
     @State private var step: Step?
 
     private enum Step: String, Identifiable, Hashable {
-        case category, obligation
+        case category, obligation, cover
         var id: String { rawValue }
     }
 
@@ -119,6 +127,24 @@ struct FixPaymentView: View {
                             choice("هذي التزام", "house.fill", id: "fix-obligation") { step = .obligation }
                         }
                         choice("مو من صرفي", "nosign", isOn: leaving, id: "fix-leave") { withAnimation { leaving.toggle() } }
+                    }
+
+                    if canCover, !leaving {
+                        Button { step = .cover } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: "arrow.left.arrow.right").font(.system(size: 20, weight: .medium)).foregroundStyle(Water.surprise)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("من وين تتغطى؟").font(.app(.body, .medium))
+                                    Text(item.offWeek > .zero ? item.coverText : "من أسبوعها").font(.app(.footnote)).foregroundStyle(Water.soft)
+                                }
+                                Spacer(minLength: 4)
+                                Image(systemName: "chevron.forward").font(.system(size: 13, weight: .bold)).foregroundStyle(Water.soft)
+                            }
+                            .padding(16)
+                            .background(Water.card, in: RoundedRectangle(cornerRadius: 20))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("fix-cover")
                     }
 
                     if leaving {
@@ -154,6 +180,7 @@ struct FixPaymentView: View {
             .navigationDestination(item: $step) { step in
                 switch step {
                 case .category: CategoryChoices(item: item, onPick: finish)
+                case .cover: CoverView(item: item, onDone: finish)
                 case .obligation:
                     WaterForm { ObligationChoices(item: item, onPick: finish) }
                         .onWater()
@@ -162,6 +189,11 @@ struct FixPaymentView: View {
             }
         }
         .presentationDetents([.large])
+    }
+
+    private var canCover: Bool {
+        guard let settings = settingsList.first, settings.salaryHalalas > 0 else { return false }
+        return Ledger.canCover(item, in: Ledger.month(transactions: transactions, settings: settings, obligations: obligations, decisions: decisions))
     }
 
     private func finish(_ result: Ledger.Answered) {

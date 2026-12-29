@@ -17,12 +17,16 @@ struct DashboardView: View {
     private enum Sheet: Identifiable {
         case afford
         case source
+        case changes
+        case cover(TransactionItem)
         case spending(SpendingSpan)
 
         var id: String {
             switch self {
             case .afford: return "afford"
             case .source: return "source"
+            case .changes: return "changes"
+            case .cover(let item): return "cover-\(item.persistentModelID.hashValue)"
             case .spending(let span): return "spending-\(span.id)"
             }
         }
@@ -72,13 +76,17 @@ struct DashboardView: View {
     // MARK: - The water
 
     private func water(_ month: Ledger.Month, _ picture: MonthPicture) -> some View {
-        GeometryReader { space in
+        let asking = Ledger.toCover(transactions, in: month)
+        return GeometryReader { space in
             let air = airHeight(picture.week, of: space.size.height)
             ScrollView {
                 VStack(spacing: 0) {
-                    above(month, picture)
-                        .frame(minHeight: air, alignment: .top)
-                    inside(month, picture.week)
+                    VStack(spacing: 0) {
+                        above(month, picture, asking)
+                        if let item = asking.first { SurpriseBand(item: item, others: asking.count - 1) }
+                    }
+                    .frame(minHeight: air, alignment: .top)
+                    inside(month, picture.week, asking.first)
                         .frame(maxWidth: .infinity, minHeight: max(0, space.size.height - air), alignment: .top)
                         .background(alignment: .top) {
                             // It goes on under the tab bar, and further when pulled up.
@@ -92,8 +100,10 @@ struct DashboardView: View {
         .foregroundStyle(Water.ink)
         .sheet(item: $sheet) { sheet in
             switch sheet {
-            case .afford: AffordView(weeks: month.weeks, week: picture.week, plan: month.input.plan)
+            case .afford: AffordView(weeks: month.weeks, week: picture.week, plan: month.comingPlan)
             case .source: SourceView()
+            case .changes: ChangesView()
+            case .cover(let item): CoverSheet(item: item, onDone: covered)
             case .spending(let span): NavigationStack { SpendingView(span: span, isRoot: true) }
             }
         }
@@ -106,7 +116,7 @@ struct DashboardView: View {
         return height * (0.44 + 0.10 * spent)
     }
 
-    private func above(_ month: Ledger.Month, _ picture: MonthPicture) -> some View {
+    private func above(_ month: Ledger.Month, _ picture: MonthPicture, _ asking: [TransactionItem]) -> some View {
         let week = picture.week
         let span = SpendingSpan(title: "هالأسبوع", start: week.days[0].start, end: month.weeks.current?.end ?? AppClock.now)
         return VStack(spacing: 0) {
@@ -150,38 +160,67 @@ struct DashboardView: View {
             .accessibilityAddTraits(.isButton)
             .accessibilityIdentifier("source")
 
-            Button { sheet = .spending(span) } label: {
-                HStack(spacing: 8) {
-                    Text("صرفت").foregroundStyle(Water.soft)
-                    MoneyText(week.spent, size: 18, weight: .bold)
-                    Spacer()
+            HStack(spacing: 8) {
+                Button { sheet = .spending(span) } label: {
+                    HStack(spacing: 8) {
+                        Text("صرفت").foregroundStyle(Water.soft)
+                        MoneyText(week.spent, size: 18, weight: .bold).foregroundStyle(Water.ink)
+                        Spacer(minLength: 0)
+                    }
+                    .frame(minHeight: 40)
+                    .contentShape(Rectangle())
                 }
-                .font(.app(.subheadline, .medium))
-                .foregroundStyle(Water.ink)
-                .frame(minHeight: 32)
-                .contentShape(Rectangle())
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityIdentifier("weekSpent")
+                Button { sheet = .changes } label: {
+                    HStack(spacing: 8) {
+                        Text("وش تغيّر؟").font(.app(.subheadline, .semibold))
+                        Image(systemName: "chevron.forward").font(.system(size: 12, weight: .bold))
+                    }
+                    .frame(minHeight: 40)
+                    .contentShape(Rectangle())
+                }
+                .accessibilityIdentifier("changes")
             }
             .buttonStyle(.plain)
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isButton)
-            .accessibilityIdentifier("weekSpent")
+            .font(.app(.subheadline, .medium))
+            .foregroundStyle(Water.accent)
 
             Spacer(minLength: 10)
-            WeekDrops(week: week, icon: icon) { day in
+            WeekDrops(week: week, apart: { apart($0, asking) }, icon: { icon($0, asking) }) { day in
                 sheet = .spending(SpendingSpan(title: Day.name(day.start), start: day.start, end: Day.after(day.start)))
             }
             .padding(.horizontal, -8)
-            .padding(.bottom, 30)
+            .padding(.bottom, asking.isEmpty ? 30 : 12)
         }
         .padding(.horizontal, 24)
     }
 
-    private func icon(_ day: WeekPicture.Day) -> String? {
-        Ledger.biggest(Ledger.spending(transactions, from: day.start, to: Day.after(day.start))).map(Symbols.symbol(for:))
+    private func icon(_ day: WeekPicture.Day, _ asking: [TransactionItem]) -> String? {
+        let items = Ledger.spending(transactions, from: day.start, to: Day.after(day.start))
+        return Ledger.biggest(items.filter { $0.spent != .zero && !asking.contains($0) }).map(Symbols.symbol(for:))
     }
 
-    private func inside(_ month: Ledger.Month, _ week: WeekPicture) -> some View {
+    /// Drops that stand on their own: payments that wait for an answer, and what something
+    /// else carried.
+    private func apart(_ day: WeekPicture.Day, _ asking: [TransactionItem]) -> [WeekDrops.Apart] {
+        let items = Ledger.spending(transactions, from: day.start, to: Day.after(day.start))
+        let open = items.filter(asking.contains), covered = items.filter { $0.offWeek > .zero }
+        return [
+            (open, open.map(\.total).sum(), false), (covered, covered.map(\.offWeek).sum(), true),
+        ].compactMap { items, amount, isCovered in
+            Ledger.biggest(items).map { .init(amount: amount.roundedToRiyal, symbol: Symbols.symbol(for: $0), isCovered: isCovered) }
+        }
+    }
+
+    private func covered(_ result: Ledger.Answered) {
+        withAnimation { notice = Notice(text: result.text, undo: result.undo) }
+    }
+
+    private func inside(_ month: Ledger.Month, _ week: WeekPicture, _ asking: TransactionItem?) -> some View {
         let isOver = week.left.isNegative
+        let before = asking.map { week.left + $0.total.roundedToRiyal }
         return VStack(spacing: 0) {
             if week.left > .zero {
                 WeekRoom(week: week).padding(.horizontal, 16)
@@ -190,9 +229,20 @@ struct DashboardView: View {
             Text(isOver ? "صرفت زيادة على هالأسبوع" : "باقي لك لين \(Day.weekday(month.weeks.current?.end ?? AppClock.now, back: 1))")
                 .font(.app(size: 17.5, .medium))
                 .padding(.top, 16)
-            MoneyText(week.left.magnitude, size: week.left.magnitude >= Money(riyals: 1000) ? 68 : 86, weight: .bold)
-                .accessibilityIdentifier(isOver ? "weekOver" : "weekLeft")
-                .padding(.top, -6)
+            HStack(alignment: .lastTextBaseline, spacing: 16) {
+                if let before, before > .zero, !isOver {
+                    Text(before.formatted)
+                        .font(.custom(AppFont.name(.medium), fixedSize: before >= Money(riyals: 1000) ? 32 : 40))
+                        .strikethrough()
+                        .opacity(0.8)
+                        .accessibilityLabel("كان \(before.formatted) ر.س")
+                        .accessibilityIdentifier("weekBefore")
+                }
+                MoneyText(week.left.magnitude, size: week.left.magnitude >= Money(riyals: 1000) ? 68 : before == nil ? 86 : 76, weight: .bold)
+                    .accessibilityIdentifier(isOver ? "weekOver" : "weekLeft")
+            }
+            .lineLimit(1)
+            .padding(.top, -6)
             if let note = note(month, isOver: isOver) {
                 Label(note, systemImage: "exclamationmark.circle.fill")
                     .font(.app(.subheadline, .medium))
@@ -201,10 +251,26 @@ struct DashboardView: View {
                     .padding(.bottom, 10)
             }
             Spacer(minLength: 4)
-            Button { sheet = .afford } label: {
-                Label("أقدر أشتريه؟", systemImage: "tag.fill")
+            HStack(spacing: 10) {
+                if let asking {
+                    Button { sheet = .cover(asking) } label: {
+                        Label("غطّها من مكان ثاني", systemImage: "arrow.left.arrow.right")
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                    }
+                    .buttonStyle(MainButtonStyle(fill: Self.buttonFill, ink: Self.buttonInk))
+                    .accessibilityIdentifier("cover")
+                }
+                Button { sheet = .afford } label: {
+                    if asking == nil {
+                        Label("أقدر أشتريه؟", systemImage: "tag.fill")
+                    } else {
+                        Text("أقدر أشتريه؟").font(.app(size: 14.5, .semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                    }
+                }
+                .buttonStyle(MainButtonStyle(fill: asking == nil ? Self.buttonFill : .white.opacity(0.17), ink: asking == nil ? Self.buttonInk : .white))
+                .frame(maxWidth: asking == nil ? .infinity : 124)
             }
-            .buttonStyle(MainButtonStyle(fill: Color(light: 0xFFFFFF, dark: 0xD9F1EE), ink: Color(light: 0x0F5963, dark: 0x0C3F49)))
             .padding(.horizontal, 24)
             .padding(.top, 4)
             .padding(.bottom, 20)
@@ -212,11 +278,17 @@ struct DashboardView: View {
         .foregroundStyle(.white)
     }
 
+    private static let buttonFill = Color(light: 0xFFFFFF, dark: 0xD9F1EE)
+    private static let buttonInk = Color(light: 0x0F5963, dark: 0x0C3F49)
+
     private func note(_ month: Ledger.Month, isOver: Bool) -> String? {
         if month.weeks.leftUntilSalary.isNegative {
             return "صرفت \(month.weeks.leftUntilSalary.magnitude.wholeText) زيادة على اللي يكفيك لين الراتب."
         }
-        return isOver ? "الزيادة توزعت على الأسابيع الجاية." : nil
+        guard isOver else { return nil }
+        let changes = WeekChanges(month)
+        guard let next = changes.weeks.first, next.was != next.now else { return "الزيادة توزعت على الأسابيع الجاية." }
+        return "الزيادة توزعت على الأسابيع الجاية. الأسبوع الجاي كان \(next.was.wholeFormatted) وصار \(next.now.wholeText)."
     }
 
     // MARK: - What was left of a week
@@ -239,30 +311,30 @@ struct DashboardView: View {
     }
 }
 
-private struct Line: Shape {
-    func path(in rect: CGRect) -> Path {
-        Path { path in
-            path.move(to: CGPoint(x: rect.minX, y: rect.midY))
-            path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
-        }
-    }
-}
-
 /// What was spent each day, as drops above the water. A bigger drop is more money.
 struct WeekDrops: View {
+    /// A drop above the day's own, for a payment that is not like the others.
+    struct Apart {
+        var amount: Money
+        var symbol: String
+        /// Something else carries it, so it is only an outline.
+        var isCovered: Bool
+    }
+
     let week: WeekPicture
+    let apart: (WeekPicture.Day) -> [Apart]
     let icon: (WeekPicture.Day) -> String?
     let onOpen: (WeekPicture.Day) -> Void
 
     var body: some View {
         // An ordinary day's drop stays the same size however the others look.
         let ordinary = max(week.allowance.halalas / max(week.days.count, 1), 1)
-        let most = max(week.days.map { $0.spent.magnitude.halalas }.max() ?? 1, ordinary)
+        let most = max(week.days.map { own($0).magnitude.halalas }.max() ?? 1, ordinary)
         HStack(alignment: .bottom, spacing: 0) {
             ForEach(week.days) { day in
-                Button { onOpen(day) } label: { column(day, share: Double(day.spent.magnitude.halalas) / Double(most)) }
+                Button { onOpen(day) } label: { column(day, share: Double(own(day).magnitude.halalas) / Double(most)) }
                     .buttonStyle(.plain)
-                    .allowsHitTesting(day.spent != .zero || icon(day) != nil)
+                    .allowsHitTesting(day.spent != .zero || icon(day) != nil || !apart(day).isEmpty)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(label(day))
                     .accessibilityAddTraits(.isButton)
@@ -272,17 +344,25 @@ struct WeekDrops: View {
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 
+    /// The day's spending without the payments that stand on their own.
+    private func own(_ day: WeekPicture.Day) -> Money {
+        day.spent - apart(day).filter { !$0.isCovered }.map(\.amount).sum()
+    }
+
     private func label(_ day: WeekPicture.Day) -> String {
         var parts = [Day.name(day.start)]
+        for drop in apart(day) { parts.append(drop.isCovered ? "تغطّى \(drop.amount.formatted) ر.س" : "دفعة كبيرة \(drop.amount.formatted) ر.س") }
         if day.room == nil || day.spent != .zero { parts.append("صرفت \(day.spent.formatted) ر.س") }
         if let room = day.room { parts.append("باقي له \(room.formatted) ر.س") }
         return parts.joined(separator: "، ")
     }
 
     private func column(_ day: WeekPicture.Day, share: Double) -> some View {
-        let hasDrop = day.spent != .zero
+        let own = own(day), above = apart(day)
+        let hasDrop = own != .zero
         let width = 20 + 28 * share.squareRoot()
         return VStack(spacing: 6) {
+            ForEach(above.indices, id: \.self) { drop(above[$0]) }
             if hasDrop {
                 Droplet()
                     .fill(Water.drop)
@@ -294,11 +374,11 @@ struct WeekDrops: View {
                             .foregroundStyle(Water.accent)
                             .frame(width: width, height: width)
                     }
-                Text((day.spent.isNegative ? "+" : "") + day.spent.magnitude.formatted)
+                Text((own.isNegative ? "+" : "") + own.magnitude.formatted)
                     .font(.app(size: 15.5, .semibold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
-            } else if day.room == nil {
+            } else if day.room == nil, above.isEmpty {
                 Text("0").font(.app(size: 15.5, .medium)).foregroundStyle(Water.soft)
             }
             Text(Day.short(day.start))
@@ -312,6 +392,71 @@ struct WeekDrops: View {
         }
         .frame(maxWidth: .infinity)
         .contentShape(Rectangle())
+    }
+}
+
+private extension WeekDrops {
+    func drop(_ apart: Apart) -> some View {
+        VStack(spacing: 3) {
+            Group {
+                if apart.isCovered {
+                    Droplet().stroke(Water.surprise, style: StrokeStyle(lineWidth: 1.6, dash: [3, 3]))
+                } else {
+                    Droplet().fill(Water.surpriseFill).shadow(color: .black.opacity(0.14), radius: 6, y: 3)
+                }
+            }
+            .frame(width: 34, height: 34 * 1.275)
+            .overlay(alignment: .bottom) {
+                Image(systemName: apart.symbol)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(apart.isCovered ? Water.surprise : .white)
+                    .frame(width: 34, height: 34)
+            }
+            Text(apart.amount.formatted)
+                .font(.app(size: 14, .semibold))
+                .foregroundStyle(Water.surprise)
+                .strikethrough(apart.isCovered)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+        }
+    }
+}
+
+/// The part of the week that a big payment took, right where the water was.
+struct SurpriseBand: View {
+    let item: TransactionItem
+    /// Other big payments that wait after this one.
+    let others: Int
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: Symbols.symbol(for: item))
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 40, height: 40)
+                .background(Water.surpriseFill, in: Circle())
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(item.title).font(.app(size: 16, .semibold)).lineLimit(1)
+                Text(others > 0 ? "نزّلت أسبوعك، وفيه \(counted(others, one: "دفعة", two: "دفعتين", few: "دفعات")) بعدها" : "نزّلت أسبوعك")
+                    .font(.app(.footnote, .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            Spacer(minLength: 4)
+            MoneyText(item.total.roundedToRiyal, size: 22, weight: .bold)
+        }
+        .foregroundStyle(Water.surprise)
+        .padding(.horizontal, 24)
+        .padding(.top, 10)
+        .padding(.bottom, 34)
+        .frame(maxWidth: .infinity)
+        .background(Water.surpriseFill.opacity(0.13))
+        .overlay(alignment: .top) {
+            Line().stroke(Water.surpriseFill, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, dash: [2, 6])).frame(height: 2)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("surprise")
     }
 }
 

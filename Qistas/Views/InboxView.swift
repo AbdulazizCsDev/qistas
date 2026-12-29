@@ -221,6 +221,7 @@ struct CategoryTotal: Identifiable {
 
 extension Ledger.Answered {
     var text: String {
+        if let note { return note }
         if answer == AnswerOption.notMoneyCategory { return "تمام، ما راح أسألك عن مثلها." }
         guard count > 1 else { return "تمام، «\(answer)»." }
         let others = counted(count - 1, one: "عملية", two: "عمليتين", few: "عمليات")
@@ -257,6 +258,11 @@ struct TransactionRow: View {
                 Text(item.category)
                     .font(.app(.caption))
                     .foregroundStyle(Water.soft)
+                if item.offWeek > .zero {
+                    Label(item.coverText, systemImage: "arrow.left.arrow.right")
+                        .font(.app(.caption, .medium))
+                        .foregroundStyle(Water.surprise)
+                }
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 2) {

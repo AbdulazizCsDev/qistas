@@ -51,18 +51,21 @@ public struct PayCycle: Equatable, Sendable {
 public struct BudgetPlan: Equatable, Sendable {
     public var salary: Money
     public var savingsTarget: Money
+    /// Set aside from the salary for surprises.
+    public var surprises: Money
     public var obligations: [PlannedObligation]
 
-    public init(salary: Money, savingsTarget: Money, obligations: [PlannedObligation]) {
+    public init(salary: Money, savingsTarget: Money, surprises: Money = .zero, obligations: [PlannedObligation]) {
         self.salary = salary
         self.savingsTarget = savingsTarget
+        self.surprises = surprises
         self.obligations = obligations
     }
 
     public var plannedObligations: Money { obligations.map(\.monthlyAmount).sum() }
 
     /// What is left to spend in a normal month if everything goes to plan.
-    public var plannedSpending: Money { salary - plannedObligations - savingsTarget }
+    public var plannedSpending: Money { salary - plannedObligations - savingsTarget - surprises }
 
     /// About how much that is for a normal week.
     public var plannedWeek: Money { plannedSpending * 7 / 30 }
