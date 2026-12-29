@@ -346,7 +346,9 @@ struct WeekDrops: View {
 
     /// The day's spending without the payments that stand on their own.
     private func own(_ day: WeekPicture.Day) -> Money {
-        day.spent - apart(day).filter { !$0.isCovered }.map(\.amount).sum()
+        let own = day.spent - apart(day).filter { !$0.isCovered }.map(\.amount).sum()
+        // With nothing else that day, a riyal here is only rounding.
+        return icon(day) == nil && own.magnitude <= Money(riyals: 1) ? .zero : own
     }
 
     private func label(_ day: WeekPicture.Day) -> String {
