@@ -76,15 +76,17 @@ struct DashboardView: View {
     // MARK: - The water
 
     private func water(_ month: Ledger.Month, _ picture: MonthPicture) -> some View {
+        // One question at a time: what just happened, then what was left of last week.
         let asking = Ledger.toCover(transactions, in: month)
+        let waiting = asking.isEmpty ? month.waiting.first : nil
         return GeometryReader { space in
             ScrollView {
                 AirOverWater(air: airHeight(picture.week, of: space.size.height), screen: space.size.height) {
                     VStack(spacing: 0) {
-                        above(month, picture, asking)
+                        above(month, picture, asking, waiting)
                         if let item = asking.first { SurpriseBand(item: item, others: asking.count - 1) }
                     }
-                    inside(month, picture.week, asking.first)
+                    inside(month, picture.week, asking.first, hasQuestion: !asking.isEmpty || waiting != nil)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                         .background(alignment: .top) {
                             // It goes on under the tab bar, and further when pulled up.
@@ -114,7 +116,7 @@ struct DashboardView: View {
         return height * (0.44 + 0.10 * spent)
     }
 
-    private func above(_ month: Ledger.Month, _ picture: MonthPicture, _ asking: [TransactionItem]) -> some View {
+    private func above(_ month: Ledger.Month, _ picture: MonthPicture, _ asking: [TransactionItem], _ waiting: BudgetWeek?) -> some View {
         let week = picture.week
         let span = SpendingSpan(title: "هالأسبوع", start: week.days[0].start, end: month.weeks.current?.end ?? AppClock.now)
         return VStack(spacing: 0) {
@@ -129,7 +131,7 @@ struct DashboardView: View {
             }
             .padding(.top, 10)
 
-            if let waiting = month.waiting.first {
+            if let waiting {
                 LeftoverCard(week: waiting, hasOpenMessages: hasOpenMessages(in: waiting)) { decide(waiting, $0) }
                     .padding(.top, 12)
             }
@@ -217,12 +219,12 @@ struct DashboardView: View {
         withAnimation { notice = Notice(text: result.text, undo: result.undo) }
     }
 
-    private func inside(_ month: Ledger.Month, _ week: WeekPicture, _ asking: TransactionItem?) -> some View {
+    private func inside(_ month: Ledger.Month, _ week: WeekPicture, _ asking: TransactionItem?, hasQuestion: Bool) -> some View {
         let isOver = week.left.isNegative
         let before = asking.map { week.left + $0.total.roundedToRiyal }
         return VStack(spacing: 0) {
             // With a question here, the days wait for its answer.
-            if week.left > .zero, asking == nil {
+            if week.left > .zero, !hasQuestion {
                 WeekRoom(week: week).padding(.horizontal, 16)
             }
             Spacer(minLength: 4)
@@ -271,6 +273,7 @@ struct DashboardView: View {
                 .buttonStyle(MainButtonStyle(fill: asking == nil ? Self.buttonFill : .white.opacity(0.17), ink: asking == nil ? Self.buttonInk : .white))
                 .frame(maxWidth: asking == nil ? .infinity : 124)
             }
+            .dynamicTypeSize(...(asking == nil ? DynamicTypeSize.accessibility5 : .xLarge))
             .padding(.horizontal, 24)
             .padding(.top, 4)
             .padding(.bottom, 20)

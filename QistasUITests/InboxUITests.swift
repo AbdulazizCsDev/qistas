@@ -88,6 +88,7 @@ final class InboxUITests: XCTestCase {
         let before = number(week.label)
         let leftover = number(question.label)
         XCTAssertGreaterThan(leftover, 0)
+        XCTAssertLessThan(app.buttons["أقدر أشتريه؟"].frame.maxY, app.tabBars.firstMatch.frame.minY, "the button is above the tab bar")
         picture("20-week-question")
 
         // To savings: this week stays the same. Undone, then to this week: exactly that much more.
