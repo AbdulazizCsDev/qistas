@@ -276,6 +276,7 @@ final class InboxUITests: XCTestCase {
         XCTAssertEqual(number(left.label), 270)
         XCTAssertEqual(number(app.staticTexts["weekBefore"].label), 570)
         XCTAssertLessThan(app.buttons["cover"].frame.maxY, app.tabBars.firstMatch.frame.minY, "the button is above the tab bar")
+        XCTAssertLessThan(app.descendants(matching: .any)["surprise"].firstMatch.frame.maxY, left.frame.minY, "nothing covers what happened")
         picture("90-surprise")
 
         app.buttons["cover"].tap()

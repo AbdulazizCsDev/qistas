@@ -78,24 +78,19 @@ struct DashboardView: View {
     private func water(_ month: Ledger.Month, _ picture: MonthPicture) -> some View {
         let asking = Ledger.toCover(transactions, in: month)
         return GeometryReader { space in
-            let air = airHeight(picture.week, of: space.size.height)
             ScrollView {
-                VStack(spacing: 0) {
+                AirOverWater(air: airHeight(picture.week, of: space.size.height), screen: space.size.height) {
                     VStack(spacing: 0) {
                         above(month, picture, asking)
                         if let item = asking.first { SurpriseBand(item: item, others: asking.count - 1) }
                     }
-                    .frame(minHeight: air, alignment: .top)
-                    // Takes what is left of the screen, so its buttons stay above the tab bar.
                     inside(month, picture.week, asking.first)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                        .layoutPriority(1)
                         .background(alignment: .top) {
                             // It goes on under the tab bar, and further when pulled up.
                             WaterFill(isDry: picture.week.left.isNegative).padding(.top, -24).padding(.bottom, -900)
                         }
                 }
-                .frame(minHeight: space.size.height)
             }
             .scrollBounceBehavior(.basedOnSize)
             .background(Water.air.ignoresSafeArea())
@@ -313,6 +308,30 @@ struct DashboardView: View {
                 undo: { context.delete(item) }
             )
         }
+    }
+}
+
+/// The air is as high as the week says, or higher when what is in it needs that. The water
+/// takes the rest of the screen, so its buttons stay above the tab bar.
+private struct AirOverWater: Layout {
+    var air: CGFloat
+    var screen: CGFloat
+
+    private func heights(_ width: CGFloat?, _ subviews: Subviews) -> (air: CGFloat, water: CGFloat) {
+        let needed = subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
+        let air = max(air, needed[0])
+        return (air, max(screen - air, needed[1]))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let heights = heights(proposal.width, subviews)
+        return CGSize(width: proposal.width ?? 0, height: heights.air + heights.water)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let heights = heights(bounds.width, subviews)
+        subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: heights.air))
+        subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.minY + heights.air), proposal: ProposedViewSize(width: bounds.width, height: heights.water))
     }
 }
 
